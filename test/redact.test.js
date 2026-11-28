@@ -1515,3 +1515,42 @@ test('pypiToken honours pattern filters and labels', () => {
   assert.equal(redact(token, { labels: { pypiToken: '[PYPI]' } }), '[PYPI]');
   assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
 });
+
+// --- Issue #85: Resend API keys (re_...) ---
+
+// Placeholder assembled at runtime so no token-shaped literal is
+// committed: `re_` + an 8-character identifier + `_` + a 24-character
+// random part, the documented Resend key shape.
+const resendToken = () => `re_${'a'.repeat(8)}_${'b'.repeat(24)}`;
+
+test('redacts a Resend API key as an API key', () => {
+  const token = resendToken();
+  assert.equal(redact(`key ${token}`), 'key [API_KEY]');
+  assert.equal(redact(`RESEND_API_KEY=${token}`), 'RESEND_API_KEY=[API_KEY]');
+  const found = findSensitive(`key ${token}`);
+  assert.ok(found.some((f) => f.type === 'resendApiKey' && f.value === token));
+});
+
+test('bare re_ prefix and short re_ strings stay untouched', () => {
+  for (const text of [
+    're_',
+    're_abc',
+    're_short',
+    `re_${'a'.repeat(8)}`,
+    `re_${'a'.repeat(8)}_short`,
+    `re_${'a'.repeat(7)}_${'b'.repeat(24)}`,
+    `re_${'a'.repeat(8)}_${'b'.repeat(23)}`,
+    'see re_ in the docs',
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['resendApiKey'] }), []);
+  }
+});
+
+test('resendApiKey honours pattern filters and labels', () => {
+  const token = resendToken();
+  assert.equal(redact(token, { except: ['resendApiKey'] }), token);
+  assert.equal(redact(token, { only: ['resendApiKey'] }), '[API_KEY]');
+  assert.equal(redact(token, { labels: { resendApiKey: '[RESEND]' } }), '[RESEND]');
+  assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+});
