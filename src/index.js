@@ -419,6 +419,15 @@ const PATTERNS = [
     regex: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{24,}\b/g,
   },
   {
+    name: 'resendApiKey',
+    label: '[API_KEY]',
+    // Resend API keys: the literal `re_` prefix, an 8-character
+    // identifier, an underscore, and a 24-character random part. The
+    // exact lengths keep short placeholder strings such as `re_...`
+    // and near misses like `re_abc` untouched.
+    regex: /\bre_[A-Za-z0-9]{8}_[A-Za-z0-9]{24}\b/g,
+  },
+  {
     name: 'privateKey',
     label: '[PRIVATE_KEY]',
     // A complete BEGIN...END block is replaced whole. If there is no END line
