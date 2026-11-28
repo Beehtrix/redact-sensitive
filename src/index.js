@@ -428,6 +428,15 @@ const PATTERNS = [
     regex: /\bre_[A-Za-z0-9]{8}_[A-Za-z0-9]{24}\b/g,
   },
   {
+    name: 'linearApiKey',
+    label: '[API_KEY]',
+    // Linear API keys: the literal `lin_api_` prefix followed by exactly
+    // 40 hex characters. The exact length keeps short placeholder strings
+    // such as `lin_api_abc` untouched, and the trailing word boundary
+    // means a longer hex run is not a key either (no partial match).
+    regex: /\blin_api_[0-9a-fA-F]{40}\b/g,
+  },
+  {
     name: 'privateKey',
     label: '[PRIVATE_KEY]',
     // A complete BEGIN...END block is replaced whole. If there is no END line
