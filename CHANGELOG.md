@@ -11,6 +11,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Resend API keys (`re_…_…`) are now redacted as `[API_KEY]`
   ([#85](https://github.com/sharkohark1234/redact-sensitive/issues/85)).
+- Linear API keys (`lin_api_…`) are now redacted as `[API_KEY]`
+  ([#53](https://github.com/sharkohark1234/redact-sensitive/issues/53)).
 - PyPI API tokens (`pypi-…`) are now redacted as `[TOKEN]`
   ([#54](https://github.com/sharkohark1234/redact-sensitive/issues/54)).
 - IPv6 addresses (`2001:db8::1`, `::1`, `::ffff:192.0.2.1`) are now redacted
