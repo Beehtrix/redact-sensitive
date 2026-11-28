@@ -1554,3 +1554,45 @@ test('resendApiKey honours pattern filters and labels', () => {
   assert.equal(redact(token, { labels: { resendApiKey: '[RESEND]' } }), '[RESEND]');
   assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
 });
+
+// --- Issue #53: Linear API keys (lin_api_...) ---
+
+// Placeholder assembled at runtime so no key-shaped literal is
+// committed: `lin_api_` + 40 hex characters, the documented Linear key
+// shape. 'a' and 'b' are both valid hex digits, so the parts join into a
+// well-formed key without writing one out literally.
+const linearToken = () => `lin_api_${'a'.repeat(20)}${'b'.repeat(20)}`;
+
+test('redacts a Linear API key as an API key', () => {
+  const token = linearToken();
+  assert.equal(redact(`key ${token}`), 'key [API_KEY]');
+  assert.equal(redact(`LINEAR_API_KEY=${token}`), 'LINEAR_API_KEY=[API_KEY]');
+  const found = findSensitive(`key ${token}`);
+  assert.ok(found.some((f) => f.type === 'linearApiKey' && f.value === token));
+});
+
+test('bare lin_api_ prefix and short lin_api_ strings stay untouched', () => {
+  for (const text of [
+    'lin_api_',
+    'lin_api_abc',
+    `lin_api_${'a'.repeat(20)}`,
+    `lin_api_${'a'.repeat(39)}`,
+    // A 41-character hex body is not a key either (no partial match).
+    `lin_api_${'a'.repeat(41)}`,
+    // Non-hex characters in the body break the key.
+    `lin_api_${'g'.repeat(40)}`,
+    `lin_api_${'a'.repeat(20)}${'z'.repeat(20)}`,
+    'see lin_api_ in the docs',
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['linearApiKey'] }), []);
+  }
+});
+
+test('linearApiKey honours pattern filters and labels', () => {
+  const token = linearToken();
+  assert.equal(redact(token, { except: ['linearApiKey'] }), token);
+  assert.equal(redact(token, { only: ['linearApiKey'] }), '[API_KEY]');
+  assert.equal(redact(token, { labels: { linearApiKey: '[LINEAR]' } }), '[LINEAR]');
+  assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+});
