@@ -9,6 +9,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Bitbucket access tokens (`ATBB…`) are now redacted as `[API_KEY]`
+  ([#48](https://github.com/sharkohark1234/redact-sensitive/issues/48)).
 - Resend API keys (`re_…_…`) are now redacted as `[API_KEY]`
   ([#85](https://github.com/sharkohark1234/redact-sensitive/issues/85)).
 - Google Cloud API keys (`AIza…`) are now redacted as `[API_KEY]`
