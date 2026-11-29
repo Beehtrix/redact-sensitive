@@ -1645,3 +1645,47 @@ test('Mapbox placeholders and short sk. strings stay untouched', () => {
     assert.deepEqual(findSensitive(text, { only: ['mapboxSecretToken'] }), []);
   }
 });
+
+// --- Issue #19: Google API keys (AIza...) ---
+
+// Placeholder assembled at runtime so no key-shaped literal is committed:
+// the literal `AIza` prefix followed by 35 base64url characters.
+const googleApiKey = () => `AIza${'a'.repeat(33)}_-`;
+
+test('redacts a Google API key as an API key', () => {
+  const key = googleApiKey();
+  assert.equal(redact(key), '[API_KEY]');
+  assert.equal(redact(`key ${key} leaked`), 'key [API_KEY] leaked');
+  assert.equal(redact(`GOOGLE_API_KEY=${key}`), 'GOOGLE_API_KEY=[API_KEY]');
+  // Google APIs take the key as a `?key=` query parameter, so URLs are the
+  // most common place it leaks.
+  assert.equal(
+    redact(`https://maps.googleapis.com/maps/api/js?key=${key}&callback=init`),
+    'https://maps.googleapis.com/maps/api/js?key=[API_KEY]&callback=init',
+  );
+  assert.equal(redact(`${key} and ${key}`), '[API_KEY] and [API_KEY]');
+  const found = findSensitive(`key ${key}`);
+  assert.ok(found.some((f) => f.type === 'googleApiKey' && f.value === key));
+});
+
+test('googleApiKey honours pattern filters and labels', () => {
+  const key = googleApiKey();
+  assert.equal(redact(key, { except: ['googleApiKey'] }), key);
+  assert.equal(redact(key, { only: ['googleApiKey'] }), '[API_KEY]');
+  assert.equal(redact(key, { labels: { googleApiKey: '[GOOGLE]' } }), '[GOOGLE]');
+  assert.equal(redact(key, { keepLabels: false, replacement: '***' }), '***');
+});
+
+test('short AIza strings and placeholders stay untouched', () => {
+  for (const text of [
+    'AIza',
+    'AIza...',
+    'see AIza... in the docs',
+    `AIza${'a'.repeat(34)}`, // one character short
+    `xAIza${'a'.repeat(35)}`, // prefix inside a longer word
+    `AIza${'a'.repeat(36)}`, // one character too long
+  ]) {
+    assert.equal(redact(text, { only: ['googleApiKey'] }), text);
+    assert.deepEqual(findSensitive(text, { only: ['googleApiKey'] }), []);
+  }
+});
