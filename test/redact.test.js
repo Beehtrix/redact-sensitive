@@ -1768,3 +1768,55 @@ test('bare SG. mentions and wrong-length SG. strings stay untouched', () => {
     assert.deepEqual(findSensitive(text, { only: ['sendgridApiKey'] }), []);
   }
 });
+
+// --- Issue #45: Twilio API keys (SK + 32 hex) ---
+
+// Placeholders assembled at runtime so no key-shaped literal is
+// committed: `SK` + 32 lowercase hex characters, the documented
+// Twilio API key shape, and `AC` + 32 lowercase hex characters, the
+// Twilio Account SID shape. 'a' is a valid hex character, so the
+// parts join into well-formed values without writing one out
+// literally. An Account SID is an identifier, not a secret, and
+// must stay readable.
+const twilioApiKey = () => 'SK' + 'a'.repeat(32);
+const twilioAccountSid = () => 'AC' + 'a'.repeat(32);
+
+test('redacts a Twilio API key as an API key', () => {
+  const key = twilioApiKey();
+  assert.equal(redact(key), '[API_KEY]');
+  assert.equal(redact(`key ${key} leaked`), 'key [API_KEY] leaked');
+  assert.equal(redact(`TWILIO_API_KEY=${key}`), 'TWILIO_API_KEY=[API_KEY]');
+  const found = findSensitive(`key ${key}`);
+  assert.ok(found.some((f) => f.type === 'twilioApiKey' && f.value === key));
+});
+
+test('twilioApiKey honours pattern filters and labels', () => {
+  const key = twilioApiKey();
+  assert.equal(redact(key, { except: ['twilioApiKey'] }), key);
+  assert.equal(redact(key, { only: ['twilioApiKey'] }), '[API_KEY]');
+  assert.equal(redact(key, { labels: { twilioApiKey: '[TWILIO]' } }), '[TWILIO]');
+  assert.equal(redact(key, { keepLabels: false, replacement: '***' }), '***');
+});
+
+test('a Twilio Account SID stays readable', () => {
+  const sid = twilioAccountSid();
+  assert.equal(redact(sid), sid);
+  assert.equal(redact(`account ${sid} here`), `account ${sid} here`);
+  assert.deepEqual(findSensitive(sid, { only: ['twilioApiKey'] }), []);
+  assert.deepEqual(findSensitive(sid), []);
+});
+
+test('bare SK mentions and wrong-shape SK strings stay untouched', () => {
+  for (const text of [
+    'SK',
+    'see SK in the docs',
+    'SK' + 'a'.repeat(31), // one short
+    'SK' + 'a'.repeat(33), // one long
+    'SK' + 'a'.repeat(31) + 'g', // non-hex character
+    'SK' + 'A'.repeat(32), // uppercase hex is not a Twilio key
+    'SK' + 'a'.repeat(32) + 'b', // trailing hex makes it longer than 32
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['twilioApiKey'] }), []);
+  }
+});
