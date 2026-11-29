@@ -1596,3 +1596,52 @@ test('linearApiKey honours pattern filters and labels', () => {
   assert.equal(redact(token, { labels: { linearApiKey: '[LINEAR]' } }), '[LINEAR]');
   assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
 });
+
+// --- Issue #51: Mapbox secret tokens (sk.eyJ...) ---
+
+// Placeholders assembled at runtime so no token-shaped literal is
+// committed: a JWT-shaped body built from repeated base64url characters.
+// 'a', 'b' and 'c' are all valid base64url, so the parts join into a
+// well-formed token without writing one out literally. Public Mapbox
+// tokens use the same shape with a `pk.` prefix instead.
+const mapboxSecretToken = () =>
+  `sk.eyJ${'a'.repeat(10)}.eyJ${'b'.repeat(10)}.${'c'.repeat(10)}`;
+const mapboxPublicToken = () =>
+  `pk.eyJ${'a'.repeat(10)}.eyJ${'b'.repeat(10)}.${'c'.repeat(10)}`;
+
+test('redacts a Mapbox secret token as an API key', () => {
+  const token = mapboxSecretToken();
+  assert.equal(redact(`token ${token}`), 'token [API_KEY]');
+  assert.equal(redact(`MAPBOX_TOKEN=${token}`), 'MAPBOX_TOKEN=[API_KEY]');
+  const found = findSensitive(`token ${token}`);
+  assert.ok(found.some((f) => f.type === 'mapboxSecretToken' && f.value === token));
+  // The JWT-shaped tail is not double-reported as a plain JWT.
+  assert.ok(!found.some((f) => f.type === 'jwt'));
+});
+
+test('Mapbox public tokens stay untouched', () => {
+  const token = mapboxPublicToken();
+  assert.equal(redact(`token ${token}`), `token ${token}`);
+  assert.deepEqual(findSensitive(`token ${token}`), []);
+  // A public token next to a secret one: only the secret redacts.
+  const secret = mapboxSecretToken();
+  assert.equal(
+    redact(`public ${token} secret ${secret}`),
+    `public ${token} secret [API_KEY]`,
+  );
+});
+
+test('Mapbox placeholders and short sk. strings stay untouched', () => {
+  for (const text of [
+    'sk.eyJ...',
+    'sk.eyJ',
+    'sk.abc',
+    'sk.',
+    `sk.eyJ${'a'.repeat(10)}`,
+    `sk.eyJ${'a'.repeat(10)}.eyJ${'b'.repeat(10)}`,
+    'see sk.eyJ... in the docs',
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['mapboxSecretToken'] }), []);
+  }
+});
