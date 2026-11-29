@@ -9,6 +9,9 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Telegram bot tokens (`<bot-id>:<35-char secret>`) are now redacted as
+  `[API_KEY]`; times (`12:30`) and ratios (`3:5`) are left alone
+  ([#42](https://github.com/sharkohark1234/redact-sensitive/issues/42)).
 - Bitbucket access tokens (`ATBB…`) are now redacted as `[API_KEY]`
   ([#48](https://github.com/sharkohark1234/redact-sensitive/issues/48)).
 - Resend API keys (`re_…_…`) are now redacted as `[API_KEY]`
