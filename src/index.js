@@ -437,6 +437,18 @@ const PATTERNS = [
     regex: /\blin_api_[0-9a-fA-F]{40}\b/g,
   },
   {
+    name: 'mapboxSecretToken',
+    label: '[API_KEY]',
+    // Mapbox secret tokens: the literal `sk.` prefix followed by a JWT
+    // (`eyJ<header>.eyJ<payload>.<signature>`, all base64url). Public
+    // Mapbox tokens start with `pk.` instead and are safe to share, so
+    // they are deliberately left alone — and the `jwt` pattern below also
+    // skips anything starting `sk.` or `pk.`. Requiring non-empty
+    // segments on both sides of two dots keeps placeholders such as
+    // `sk.eyJ...` and short strings like `sk.eyJ` or `sk.abc` untouched.
+    regex: /(?<![A-Za-z0-9_.-])sk\.eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_-])/g,
+  },
+  {
     name: 'privateKey',
     label: '[PRIVATE_KEY]',
     // A complete BEGIN...END block is replaced whole. If there is no END line
@@ -447,7 +459,13 @@ const PATTERNS = [
   {
     name: 'jwt',
     label: '[TOKEN]',
-    regex: /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,
+    // Plain JWTs — but not the JWT-shaped tail of a Mapbox token. Secret
+    // tokens (`sk.eyJ...`) are caught by mapboxSecretToken above, and
+    // public tokens (`pk.eyJ...`) are safe to share, so a JWT starting
+    // right after either prefix is skipped. The word boundary inside the
+    // lookbehind keeps this narrow: `task.eyJ...` still redacts as a JWT,
+    // only a real `sk.` / `pk.` prefix is exempt.
+    regex: /(?<!\b(?:sk|pk)\.)\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,
   },
   {
     name: 'iban',
