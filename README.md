@@ -197,7 +197,7 @@ object has the same shape as the original.
 | Phone | `+1 555-123-4567`, `+91 98765 43210` → `[PHONE]` |
 | Credit card | Luhn-validated, 13–19 digits → `[CARD]` |
 | IBAN | Country length and checksum validated, `DE89 3704 0044 0532 0130 00` → `[IBAN]` |
-| API keys | GitHub `ghp_…` / `github_pat_…`, PyPI `pypi-…`, npm `npm_…`, Hugging Face `hf_…`, Figma `figd_…`, OpenAI `sk-…` / `sk-proj-…` / `sk-svcacct-…`, Anthropic `sk-ant-api03-…` / `sk-ant-admin01-…`, Stripe `sk_live_…` / `sk_test_…` / `rk_live_…` / `rk_test_…`, Resend `re_…_…`, Linear `lin_api_…`, AWS `AKIA…` / `ASIA…`, Mailchimp `<32 hex>-us14`, Slack `xoxb-…` / `xoxe-…` → `[TOKEN]` / `[API_KEY]` |
+| API keys | GitHub `ghp_…` / `github_pat_…`, PyPI `pypi-…`, npm `npm_…`, Hugging Face `hf_…`, Figma `figd_…`, OpenAI `sk-…` / `sk-proj-…` / `sk-svcacct-…`, Anthropic `sk-ant-api03-…` / `sk-ant-admin01-…`, Stripe `sk_live_…` / `sk_test_…` / `rk_live_…` / `rk_test_…`, Resend `re_…_…`, Linear `lin_api_…`, Mapbox secret `sk.eyJ…` (public `pk.eyJ…` left alone), AWS `AKIA…` / `ASIA…`, Mailchimp `<32 hex>-us14`, Slack `xoxb-…` / `xoxe-…` → `[TOKEN]` / `[API_KEY]` |
 | JWT | `eyJ…` → `[TOKEN]` |
 | GitLab access tokens (`gitlabToken`) | `glpat-` + 20 or more base64url characters → `[TOKEN]` |
 | DigitalOcean tokens (`digitalOceanToken`) | `dop_v1_`, `doo_v1_` or `dor_v1_` + 64 hex characters → `[TOKEN]` |
