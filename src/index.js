@@ -411,6 +411,15 @@ const PATTERNS = [
     regex: /(?<![A-Za-z0-9_-])sk-ant-(?:api03|admin01)-[A-Za-z0-9_-]{93}AA(?![A-Za-z0-9_-])/g,
   },
   {
+    name: 'googleApiKey',
+    label: '[API_KEY]',
+    // Google Cloud API keys: the literal `AIza` prefix followed by exactly 35
+    // base64url characters. Keys can end in `-` or `_`, so lookarounds are
+    // used instead of `\b`; they also keep short or placeholder strings such
+    // as `AIza...` and longer runs untouched.
+    regex: /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g,
+  },
+  {
     name: 'stripeKey',
     label: '[API_KEY]',
     // Stripe secret keys: sk_live_... / sk_test_... plus restricted keys
