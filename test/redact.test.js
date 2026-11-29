@@ -1727,3 +1727,44 @@ test('short ATBB strings and placeholders stay untouched', () => {
     assert.deepEqual(findSensitive(text, { only: ['bitbucketAccessToken'] }), []);
   }
 });
+
+// --- Issue #43: SendGrid API keys (SG....) ---
+
+// Placeholder assembled at runtime so no key-shaped literal is
+// committed: `SG.` + a 22-character base64url segment + `.` + a
+// 43-character base64url segment, the documented SendGrid key shape.
+// 'A' and 'B' are both valid base64url characters, so the parts join
+// into a well-formed key without writing one out literally.
+const sendgridToken = () => 'SG.' + 'A'.repeat(22) + '.' + 'B'.repeat(43);
+
+test('redacts a SendGrid API key as an API key', () => {
+  const token = sendgridToken();
+  assert.equal(redact(token), '[API_KEY]');
+  assert.equal(redact(`key ${token} leaked`), 'key [API_KEY] leaked');
+  assert.equal(redact(`SENDGRID_API_KEY=${token}`), 'SENDGRID_API_KEY=[API_KEY]');
+  const found = findSensitive(`key ${token}`);
+  assert.ok(found.some((f) => f.type === 'sendgridApiKey' && f.value === token));
+});
+
+test('sendgridApiKey honours pattern filters and labels', () => {
+  const token = sendgridToken();
+  assert.equal(redact(token, { except: ['sendgridApiKey'] }), token);
+  assert.equal(redact(token, { only: ['sendgridApiKey'] }), '[API_KEY]');
+  assert.equal(redact(token, { labels: { sendgridApiKey: '[SENDGRID]' } }), '[SENDGRID]');
+  assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+});
+
+test('bare SG. mentions and wrong-length SG. strings stay untouched', () => {
+  for (const text of [
+    'SG.',
+    'see SG. in the docs',
+    'SG.example.com',
+    `SG.${'A'.repeat(21)}.${'B'.repeat(43)}`, // first segment one short
+    `SG.${'A'.repeat(22)}.${'B'.repeat(42)}`, // second segment one short
+    `SG.${'A'.repeat(22)}.${'B'.repeat(44)}`, // second segment one long
+    `SG.${'A'.repeat(23)}.${'B'.repeat(43)}`, // first segment one long
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['sendgridApiKey'] }), []);
+  }
+});
