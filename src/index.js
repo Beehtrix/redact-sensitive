@@ -469,6 +469,16 @@ const PATTERNS = [
     regex: /(?<![A-Za-z0-9_-])ATBB[A-Za-z0-9+/=_-]{28,}(?![A-Za-z0-9+/=_-])/g,
   },
   {
+    name: 'sendgridApiKey',
+    label: '[API_KEY]',
+    // SendGrid API keys: the literal `SG.` prefix, a 22-character
+    // base64url segment, a dot, and a 43-character base64url segment.
+    // The exact lengths keep bare mentions such as `SG.` and ordinary
+    // dotted words untouched, and the lookarounds mean a longer run
+    // is not a key either (no partial match).
+    regex: /(?<![A-Za-z0-9_-])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,
+  },
+  {
     name: 'privateKey',
     label: '[PRIVATE_KEY]',
     // A complete BEGIN...END block is replaced whole. If there is no END line
@@ -779,5 +789,6 @@ function findSensitive(input, options = {}) {
 }
 
 module.exports = { redact, redactObject, findSensitive, PATTERNS, SENSITIVE_KEYS };
+
 
 
