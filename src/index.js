@@ -458,6 +458,17 @@ const PATTERNS = [
     regex: /(?<![A-Za-z0-9_.-])sk\.eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_-])/g,
   },
   {
+    name: 'bitbucketAccessToken',
+    label: '[API_KEY]',
+    // Bitbucket access tokens: the literal `ATBB` prefix followed by a
+    // long base64 body (28 or more characters). Lookarounds instead of
+    // `\b` keep short strings that merely contain `ATBB`, and bodies
+    // ending in a non-word character such as `=` padding, working: a
+    // bare `ATBB` or a short body stays untouched, and a longer word
+    // containing `ATBB` is not a token either (no partial match).
+    regex: /(?<![A-Za-z0-9_-])ATBB[A-Za-z0-9+/=_-]{28,}(?![A-Za-z0-9+/=_-])/g,
+  },
+  {
     name: 'privateKey',
     label: '[PRIVATE_KEY]',
     // A complete BEGIN...END block is replaced whole. If there is no END line
