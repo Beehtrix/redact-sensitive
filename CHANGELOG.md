@@ -11,6 +11,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Resend API keys (`re_…_…`) are now redacted as `[API_KEY]`
   ([#85](https://github.com/sharkohark1234/redact-sensitive/issues/85)).
+- Google Cloud API keys (`AIza…`) are now redacted as `[API_KEY]`
+  ([#19](https://github.com/sharkohark1234/redact-sensitive/issues/19)).
 - Linear API keys (`lin_api_…`) are now redacted as `[API_KEY]`
   ([#53](https://github.com/sharkohark1234/redact-sensitive/issues/53)).
 - Mapbox secret tokens (`sk.eyJ…`) are now redacted as `[API_KEY]`; public
