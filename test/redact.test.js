@@ -1820,3 +1820,49 @@ test('bare SK mentions and wrong-shape SK strings stay untouched', () => {
     assert.deepEqual(findSensitive(text, { only: ['twilioApiKey'] }), []);
   }
 });
+
+// --- Issue #42: Telegram bot tokens (<bot-id>:<35-char secret>) ---
+
+// Placeholder assembled at runtime so no token-shaped literal is
+// committed: an 8-10 digit bot ID, a colon, and a 35-character
+// base64url secret, the documented Telegram bot token shape. '1' and
+// 'A' are valid in their positions, so the parts join into a
+// well-formed token without writing one out literally.
+const telegramBotToken = (idLength = 9) => '1'.repeat(idLength) + ':' + 'A'.repeat(35);
+
+test('redacts a Telegram bot token as an API key', () => {
+  const token = telegramBotToken();
+  assert.equal(redact(token), '[API_KEY]');
+  assert.equal(redact(`bot ${token} leaked`), 'bot [API_KEY] leaked');
+  assert.equal(redact(`TELEGRAM_BOT_TOKEN=${token}`), 'TELEGRAM_BOT_TOKEN=[API_KEY]');
+  // The glued form in Telegram API URLs redacts too, keeping the URL shape.
+  assert.equal(redact(`https://api.telegram.org/bot${token}/getMe`), 'https://api.telegram.org/bot[API_KEY]/getMe');
+  // The bot ID may be 8, 9 or 10 digits long.
+  assert.equal(redact(telegramBotToken(8)), '[API_KEY]');
+  assert.equal(redact(telegramBotToken(10)), '[API_KEY]');
+  const found = findSensitive(`bot ${token}`);
+  assert.ok(found.some((f) => f.type === 'telegramBotToken' && f.value === token));
+});
+
+test('telegramBotToken honours pattern filters and labels', () => {
+  const token = telegramBotToken();
+  assert.equal(redact(token, { except: ['telegramBotToken'] }), token);
+  assert.equal(redact(token, { only: ['telegramBotToken'] }), '[API_KEY]');
+  assert.equal(redact(token, { labels: { telegramBotToken: '[TELEGRAM]' } }), '[TELEGRAM]');
+  assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+});
+
+test('times, ratios and wrong-shape Telegram tokens stay untouched', () => {
+  for (const text of [
+    'meet at 12:30',
+    'the ratio is 3:5',
+    '1'.repeat(7) + ':' + 'A'.repeat(35), // bot ID one short
+    '1'.repeat(11) + ':' + 'A'.repeat(35), // bot ID one long
+    '1'.repeat(9) + ':' + 'A'.repeat(34), // secret one short
+    '1'.repeat(9) + ':' + 'A'.repeat(36), // secret one long
+    '1'.repeat(9) + ':' + 'A'.repeat(34) + '!', // non-base64url character
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['telegramBotToken'] }), []);
+  }
+});
