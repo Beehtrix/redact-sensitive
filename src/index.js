@@ -489,6 +489,18 @@ const PATTERNS = [
     regex: /(?<![A-Za-z0-9_-])SK[0-9a-f]{32}(?![A-Za-z0-9_-])/g,
   },
   {
+    name: 'telegramBotToken',
+    label: '[API_KEY]',
+    // Telegram bot tokens: an 8-10 digit bot ID, a colon, and a
+    // 35-character base64url secret. The exact lengths keep times
+    // (12:30) and ratios (3:5) untouched, and the lookarounds mean a
+    // longer ID or secret is not a token either (no partial match).
+    // The `bot` lookbehind alternative also covers the glued form in
+    // Telegram API URLs (`.../bot<id>:<secret>/...`), where no
+    // separator sits between `bot` and the ID.
+    regex: /(?:(?<![A-Za-z0-9_-])|(?<=bot))\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g,
+  },
+  {
     name: 'privateKey',
     label: '[PRIVATE_KEY]',
     // A complete BEGIN...END block is replaced whole. If there is no END line
