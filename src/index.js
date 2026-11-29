@@ -479,6 +479,16 @@ const PATTERNS = [
     regex: /(?<![A-Za-z0-9_-])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,
   },
   {
+    name: 'twilioApiKey',
+    label: '[API_KEY]',
+    // Twilio API keys: the literal `SK` prefix followed by exactly 32
+    // lowercase hex characters. A Twilio Account SID (`AC` + 32 hex)
+    // is an identifier, not a secret, so it has no pattern here and
+    // stays readable. The exact length and the lookarounds mean a
+    // longer run is not a key either (no partial match).
+    regex: /(?<![A-Za-z0-9_-])SK[0-9a-f]{32}(?![A-Za-z0-9_-])/g,
+  },
+  {
     name: 'privateKey',
     label: '[PRIVATE_KEY]',
     // A complete BEGIN...END block is replaced whole. If there is no END line
