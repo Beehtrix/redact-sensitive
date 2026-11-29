@@ -1689,3 +1689,41 @@ test('short AIza strings and placeholders stay untouched', () => {
     assert.deepEqual(findSensitive(text, { only: ['googleApiKey'] }), []);
   }
 });
+
+// --- Issue #48: Bitbucket access tokens (ATBB...) ---
+
+// Placeholder assembled at runtime so no key-shaped literal is committed:
+// the literal `ATBB` prefix followed by a long base64 body.
+const bitbucketAccessToken = () => 'ATBB' + 'x'.repeat(30);
+
+test('redacts a Bitbucket access token as an API key', () => {
+  const token = bitbucketAccessToken();
+  assert.equal(redact(token), '[API_KEY]');
+  assert.equal(redact(`token ${token} leaked`), 'token [API_KEY] leaked');
+  assert.equal(redact(`${token} and ${token}`), '[API_KEY] and [API_KEY]');
+  // The documented minimum body (28 characters) redacts too.
+  assert.equal(redact('ATBB' + 'x'.repeat(28)), '[API_KEY]');
+  const found = findSensitive(`token ${token}`);
+  assert.ok(found.some((f) => f.type === 'bitbucketAccessToken' && f.value === token));
+});
+
+test('bitbucketAccessToken honours pattern filters and labels', () => {
+  const token = bitbucketAccessToken();
+  assert.equal(redact(token, { except: ['bitbucketAccessToken'] }), token);
+  assert.equal(redact(token, { only: ['bitbucketAccessToken'] }), '[API_KEY]');
+  assert.equal(redact(token, { labels: { bitbucketAccessToken: '[BITBUCKET]' } }), '[BITBUCKET]');
+  assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+});
+
+test('short ATBB strings and placeholders stay untouched', () => {
+  for (const text of [
+    'ATBB',
+    'ATBB...',
+    'see ATBB... in the docs',
+    `ATBB${'x'.repeat(27)}`, // one character short of the minimum body
+    `xATBB${'x'.repeat(30)}`, // prefix inside a longer word
+  ]) {
+    assert.equal(redact(text, { only: ['bitbucketAccessToken'] }), text);
+    assert.deepEqual(findSensitive(text, { only: ['bitbucketAccessToken'] }), []);
+  }
+});
