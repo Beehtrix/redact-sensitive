@@ -453,6 +453,13 @@ const PATTERNS = [
     regex: /(?<![A-Za-z0-9_-])pat[A-Za-z0-9]{14}(?![A-Za-z0-9_-])/g,
   },
   {
+    name: 'grafanaServiceAccountToken',
+    label: '[TOKEN]',
+    // Grafana service account tokens: the literal `glsa_` prefix followed
+    // by 32 alphanumeric characters, an underscore, and an 8-char hex checksum.
+    regex: /(?<![A-Za-z0-9_-])glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}(?![A-Za-z0-9_-])/g,
+  },
+  {
     name: 'mapboxSecretToken',
     label: '[API_KEY]',
     // Mapbox secret tokens: the literal `sk.` prefix followed by a JWT
