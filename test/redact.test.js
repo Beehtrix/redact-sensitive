@@ -1866,3 +1866,53 @@ test('times, ratios and wrong-shape Telegram tokens stay untouched', () => {
     assert.deepEqual(findSensitive(text, { only: ['telegramBotToken'] }), []);
   }
 });
+
+// --- Issue #41: Discord bot tokens (<24-28 chars>.<6 chars>.<27-34 chars>) ---
+
+// Placeholder assembled at runtime so no token-shaped literal is
+// committed: a 24-28 character bot user ID segment, a 6-character
+// timestamp segment and a 27-34 character HMAC segment, the
+// documented Discord bot token shape. 'A', 'B' and 'C' are all valid
+// base64url characters, so the parts join into a well-formed token
+// without writing one out literally.
+const discordBotToken = (firstLength = 24, thirdLength = 27) =>
+  'A'.repeat(firstLength) + '.' + 'B'.repeat(6) + '.' + 'C'.repeat(thirdLength);
+
+test('redacts a Discord bot token as an API key', () => {
+  const token = discordBotToken();
+  assert.equal(redact(token), '[API_KEY]');
+  assert.equal(redact(`bot ${token} leaked`), 'bot [API_KEY] leaked');
+  assert.equal(redact(`DISCORD_BOT_TOKEN=${token}`), 'DISCORD_BOT_TOKEN=[API_KEY]');
+  // The segments may be 24-28, 6 and 27-34 characters long.
+  assert.equal(redact(discordBotToken(28, 34)), '[API_KEY]');
+  assert.equal(redact(discordBotToken(26, 30)), '[API_KEY]');
+  const found = findSensitive(`bot ${token}`);
+  assert.ok(found.some((f) => f.type === 'discordBotToken' && f.value === token));
+});
+
+test('discordBotToken honours pattern filters and labels', () => {
+  const token = discordBotToken();
+  assert.equal(redact(token, { except: ['discordBotToken'] }), token);
+  assert.equal(redact(token, { only: ['discordBotToken'] }), '[API_KEY]');
+  assert.equal(redact(token, { labels: { discordBotToken: '[DISCORD]' } }), '[DISCORD]');
+  assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+});
+
+test('version numbers, file names, hostnames and wrong-shape Discord tokens stay untouched', () => {
+  for (const text of [
+    'version 1.2.3',
+    'archive.tar.gz',
+    'see www.example.com for details',
+    'api.discord.com',
+    discordBotToken(23, 27), // first segment one short
+    discordBotToken(29, 27), // first segment one long
+    discordBotToken(24, 26), // third segment one short
+    discordBotToken(24, 35), // third segment one long
+    'A'.repeat(24) + '.' + 'B'.repeat(5) + '.' + 'C'.repeat(27), // middle segment one short
+    'A'.repeat(24) + '.' + 'B'.repeat(7) + '.' + 'C'.repeat(27), // middle segment one long
+    'A'.repeat(24) + '.' + 'B'.repeat(6) + '.' + 'C'.repeat(34) + 'D', // third segment one long, glued on
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['discordBotToken'] }), []);
+  }
+});
