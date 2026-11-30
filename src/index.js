@@ -501,6 +501,17 @@ const PATTERNS = [
     regex: /(?:(?<![A-Za-z0-9_-])|(?<=bot))\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g,
   },
   {
+    name: 'discordBotToken',
+    label: '[API_KEY]',
+    // Discord bot tokens: three dot-separated base64url segments — a
+    // 24-28 character bot user ID, a 6-character timestamp segment and
+    // a 27-34 character HMAC segment (59-70 characters in total). The
+    // tight length bounds keep version numbers (1.2.3), file names
+    // (archive.tar.gz) and hostnames untouched, and the lookarounds
+    // mean a longer run is not a token either (no partial match).
+    regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{24,28}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,34}(?![A-Za-z0-9_-])/g,
+  },
+  {
     name: 'privateKey',
     label: '[PRIVATE_KEY]',
     // A complete BEGIN...END block is replaced whole. If there is no END line
