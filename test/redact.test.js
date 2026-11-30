@@ -12,6 +12,16 @@ test('redacts a phone number', () => {
   assert.equal(redact('Call 555-123-4567'), 'Call [PHONE]');
 });
 
+test('redacts Airtable personal access tokens and keeps near misses', () => {
+  assert.equal(redact('patAAAAAAAAAAAAAA'), '[TOKEN]');
+  assert.equal(redact('token: patAAAAAAAAAAAAAA'), 'token: [TOKEN]');
+  assert.equal(redact('AIRTABLE_TOKEN=patAAAAAAAAAAAAAA'), 'AIRTABLE_TOKEN=[TOKEN]');
+  assert.equal(redact('pbtAAAAAAAAAAAAAA'), 'pbtAAAAAAAAAAAAAA');
+  assert.equal(redact('patAAAAAAAAAAAA'), 'patAAAAAAAAAAAA');
+  assert.equal(redact('patAAAAAAAAAAAAAAZ'), 'patAAAAAAAAAAAAAAZ');
+  assert.equal(redact('patAAAAAAAAAAAAAA_'), 'patAAAAAAAAAAAAAA_');
+});
+
 test('redacts a valid credit card but keeps a random 16-digit number that fails Luhn', () => {
   assert.equal(redact('Card 4111 1111 1111 1111'), 'Card [CARD]');
   assert.equal(redact('Order 1234567890123456'), 'Order 1234567890123456');

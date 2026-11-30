@@ -446,6 +446,13 @@ const PATTERNS = [
     regex: /\blin_api_[0-9a-fA-F]{40}\b/g,
   },
   {
+    name: 'airtableToken',
+    label: '[TOKEN]',
+    // Airtable personal access tokens use the literal pat prefix followed
+    // by exactly 14 alphanumeric characters.
+    regex: /(?<![A-Za-z0-9_-])pat[A-Za-z0-9]{14}(?![A-Za-z0-9_-])/g,
+  },
+  {
     name: 'mapboxSecretToken',
     label: '[API_KEY]',
     // Mapbox secret tokens: the literal `sk.` prefix followed by a JWT
