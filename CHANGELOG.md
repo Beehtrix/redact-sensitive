@@ -38,6 +38,9 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([#78](https://github.com/sharkohark1234/redact-sensitive/issues/78)).
 - Figma personal access tokens (`figd_…`) are now redacted as `[TOKEN]`
   ([#79](https://github.com/sharkohark1234/redact-sensitive/issues/79)).
+- Shopify API access tokens and app client secrets (`shpat_…`, `shppa_…`,
+  `shpca_…`, `shpss_…`) are now redacted as `[TOKEN]`
+  ([#84](https://github.com/sharkohark1234/redact-sensitive/pull/84)).
 - Runtime compatibility note (`docs/compatibility.md`): verified under Node
   (156 tests pass), Bun 1.4.4 (156 tests pass) and Deno 2.9.8 (last
   verified); re-checked 2026-11-27
