@@ -9,6 +9,9 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Airtable personal access tokens (`pat` followed by 14 alphanumeric
+  characters) are now redacted as `[TOKEN]`
+  ([#91](https://github.com/sharkohark1234/redact-sensitive/issues/91)).
 - Discord bot tokens (`<24-28 chars>.<6 chars>.<27-34 chars>`) are now
   redacted as `[API_KEY]`; version numbers (`1.2.3`), file names
   (`archive.tar.gz`) and hostnames are left alone
