@@ -22,6 +22,34 @@ test('redacts Airtable personal access tokens and keeps near misses', () => {
   assert.equal(redact('patAAAAAAAAAAAAAA_'), 'patAAAAAAAAAAAAAA_');
 });
 
+test('redacts Grafana service account tokens and keeps near misses', () => {
+  const token = 'glsa_' + 'A'.repeat(32) + '_' + 'a'.repeat(8);
+  assert.equal(redact(token), '[TOKEN]');
+  assert.equal(redact(`Grafana token ${token} leaked`), 'Grafana token [TOKEN] leaked');
+  assert.equal(redact(`GRAFANA_SA_TOKEN=${token}`), 'GRAFANA_SA_TOKEN=[TOKEN]');
+
+  assert.equal(redact(token, { except: ['grafanaServiceAccountToken'] }), token);
+  assert.equal(redact(token, { only: ['grafanaServiceAccountToken'] }), '[TOKEN]');
+  assert.equal(
+    redact(token, { labels: { grafanaServiceAccountToken: '[GRAFANA]' } }),
+    '[GRAFANA]',
+  );
+
+  for (const text of [
+    'glsb_' + 'A'.repeat(32) + '_' + 'a'.repeat(8),
+    'glc_' + 'A'.repeat(32) + '_' + 'a'.repeat(8),
+    'eyJrIjoi' + 'A'.repeat(32),
+    'glsa_' + 'A'.repeat(31) + '_' + 'a'.repeat(8),
+    'glsa_' + 'A'.repeat(32) + '_' + 'a'.repeat(7),
+    token + '0',
+    token + '_',
+    'glsa_' + 'A'.repeat(32) + '_' + 'g'.repeat(8),
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['grafanaServiceAccountToken'] }), []);
+  }
+});
+
 test('redacts a valid credit card but keeps a random 16-digit number that fails Luhn', () => {
   assert.equal(redact('Card 4111 1111 1111 1111'), 'Card [CARD]');
   assert.equal(redact('Order 1234567890123456'), 'Order 1234567890123456');
