@@ -281,6 +281,7 @@ class RedactTransform extends Transform {
       tail: carry.slice(-KEY_MARKER_TAIL),
       inBlock: this.block !== null,
       lastKind: marker ? marker.kind : null,
+      dropped: false,
     };
     return this.block === null ? out : out + this._capBlock();
   }
@@ -293,19 +294,22 @@ class RedactTransform extends Transform {
     state.endsWithCR = piece.endsWith('\r');
     if (!this.keysEnabled) return;
     const seen = state.tail + piece;
-    for (const marker of seen.matchAll(KEY_MARKER)) state.lastKind = marker[1];
+    for (const marker of seen.matchAll(KEY_MARKER)) {
+      state.lastKind = marker[1];
+      state.dropped = true;
+    }
     state.tail = seen.slice(-KEY_MARKER_TAIL);
   }
 
   // The truncated line ended. Inside a key block, its dropped part was key
   // text: an END marker there closes the block. Outside one, restore the line
   // ending, and hold the lines that follow if a BEGIN was left open.
-  _endDiscardInBlock(lastKind, eol) {
+  _endDiscardInBlock(lastKind, sawDropped, eol) {
     if (lastKind === 'END') {
       if (lastKeyMarker(this.block)?.kind !== 'END') this.block += `\n${SYNTHETIC_KEY_END}`;
       return this._endBlock() + eol;
     }
-    if (lastKind !== 'BEGIN') return '';
+    if (lastKind !== 'BEGIN' || !sawDropped) return '';
     // A new key began in the dropped part. A block that already has its END
     // is complete; otherwise the new key continues it.
     let released = '';
@@ -321,10 +325,10 @@ class RedactTransform extends Transform {
   }
 
   _endDiscard() {
-    const { endsWithCR, inBlock, lastKind } = this.discard;
+    const { endsWithCR, inBlock, lastKind, dropped } = this.discard;
     this.discard = null;
     const eol = endsWithCR ? '\r\n' : '\n';
-    if (inBlock && this.block !== null) return this._endDiscardInBlock(lastKind, eol);
+    if (inBlock && this.block !== null) return this._endDiscardInBlock(lastKind, dropped, eol);
     if (lastKind === 'BEGIN') {
       this.block = SYNTHETIC_KEY_HEADER;
       this.keyStart = 0;

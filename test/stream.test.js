@@ -531,3 +531,11 @@ test('redactStream redacts a key that begins in the dropped part of a long line 
     assert.ok(!output.includes('MIIEvQ'), `chunk ${size}: ${output.slice(0, 200)}`);
   }
 });
+
+test('redactStream adds no key label when a header kept from a long line is the only BEGIN', async () => {
+  const text = '-----BEGIN PRIVATE KEY-----' + ' '.repeat(100) + '\n';
+  for (const size of [1, 10, 1000]) {
+    const output = await run(splitEvery(Buffer.from(text), size), { maxLineLength: 64 });
+    assert.equal((output.match(/\[PRIVATE_KEY\]/g) ?? []).length, 1, `chunk ${size}: ${output}`);
+  }
+});
