@@ -10,6 +10,13 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Datadog API keys (32 hex characters) and application keys (40 hex
+  characters) are now redacted as `[API_KEY]`, but only right after a
+  Datadog key name, for example `DD_API_KEY=`, `DATADOG_APP_KEY=`,
+  `datadog_api_key:`, `app_key:` or the `DD-API-KEY` / `DD-APPLICATION-KEY`
+  headers; the key name stays readable and bare MD5 / SHA-1 hashes are
+  left alone
+  ([#98](https://github.com/sharkohark1234/redact-sensitive/issues/98)).
 - PlanetScale service tokens (`pscale_tkn_` followed by 32–64 characters)
   are now redacted as `[TOKEN]`
   ([#105](https://github.com/sharkohark1234/redact-sensitive/issues/105)).

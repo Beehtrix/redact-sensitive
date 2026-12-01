@@ -204,6 +204,8 @@ object has the same shape as the original.
 | Supabase access tokens (`supabaseToken`) | `sbp_`, `sbp_oauth_` or `sbp_v0_` + 40 lowercase hex characters → `[TOKEN]` |
 | Replicate API tokens (`replicateApiToken`) | `r8_` + 37 alphanumeric characters → `[API_KEY]` |
 | New Relic user API keys (`newRelicApiKey`) | `NRAK-` + 27 lowercase letters and digits → `[API_KEY]` |
+| Datadog API keys (`datadogApiKey`) | 32 hex characters, only right after a Datadog API key name such as `DD_API_KEY`, `DATADOG_API_KEY`, `datadog_api_key` or the `DD-API-KEY` header (any case, `_` / `-` optional, `=` or `:`, optional quotes) → key name kept, value → `[API_KEY]`; bare MD5 hashes are left alone |
+| Datadog application keys (`datadogAppKey`) | 40 hex characters, only right after a Datadog application key name such as `DD_APP_KEY`, `DD_APPLICATION_KEY`, `DATADOG_APP_KEY`, `DATADOG_APPLICATION_KEY`, the `DD-APPLICATION-KEY` header, or an unprefixed `app_key` / `application_key` (same matching rules) → key name kept, value → `[API_KEY]`; bare SHA-1 hashes and git commits are left alone |
 | Figma personal access tokens (`figmaToken`) | `figd_` + 40 or more alphanumeric characters → `[TOKEN]` |
 | Notion API tokens (`notionToken`) | `ntn_` or `secret_` + 40 or more alphanumeric characters → `[TOKEN]` |
 | Heroku API tokens (`herokuApiKey`) | `HRKU-` + 60 base64url characters (`A-Z a-z 0-9 _ -`) → `[API_KEY]` (`[TOKEN]` inside a `Bearer` header); bare UUIDs and `HRKU-` + UUID are left alone; tokens glued to longer `[A-Za-z0-9_-]` runs are not matched |

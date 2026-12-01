@@ -574,6 +574,37 @@ const PATTERNS = [
     regex: /(?<![A-Za-z0-9_-])HRKU-[A-Za-z0-9_-]{60}(?![A-Za-z0-9_-])/g,
   },
   {
+    name: 'datadogApiKey',
+    label: '[API_KEY]',
+    // Datadog API keys are exactly 32 hex characters — the same shape as an
+    // MD5 hash — so this is context-bound: the value is redacted only right
+    // after a Datadog key name (`DD_API_KEY`, `DATADOG_API_KEY`,
+    // `datadog_api_key`, the `DD-API-KEY` header, camelCase `datadogApiKey`).
+    // The name stays readable; only the value is replaced. An optional quote
+    // may follow the name (JSON keys) and precede the value, and `:` or `=`
+    // may be padded with spaces or tabs, but not newlines. The name must not
+    // start inside a longer word (`ADD_API_KEY`) and the value must not run
+    // on into more key characters, so a 31- or 33-character run is left
+    // alone. Hex digits match in either case (the `i` flag).
+    regex: /(?<![A-Za-z0-9])((?:DD|DATADOG)[_-]?API[_-]?KEY["']?[ \t]*[:=][ \t]*["']?)[0-9a-f]{32}(?![\w-])/gi,
+    labelFor: (match, groups) => [groups[0], '[API_KEY]'],
+  },
+  {
+    name: 'datadogAppKey',
+    label: '[API_KEY]',
+    // Datadog application keys are exactly 40 hex characters — the same shape
+    // as a SHA-1 hash or git commit — so, like datadogApiKey, only the value
+    // right after a key name is redacted (`DD_APP_KEY`, `DD_APPLICATION_KEY`,
+    // `DATADOG_APP_KEY`, `DATADOG_APPLICATION_KEY`, the `DD-APPLICATION-KEY`
+    // header). The unprefixed `app_key` / `application_key` form used by the
+    // Datadog client libraries and config files is accepted too, but only as
+    // a whole name: it must not sit inside a longer `_`- or `-`-joined name
+    // (`MY_APP_KEY`, `X-APP-KEY`), though a `-` / `--` CLI flag prefix is
+    // fine. A bare 40-hex string, or one after any other name, stays readable.
+    regex: /((?:(?<![A-Za-z0-9])(?:DD|DATADOG)[_-]?APP(?:LICATION)?[_-]?KEY|(?<![A-Za-z0-9_])(?<![A-Za-z0-9_]-)APP(?:LICATION)?[_-]?KEY)["']?[ \t]*[:=][ \t]*["']?)[0-9a-f]{40}(?![\w-])/gi,
+    labelFor: (match, groups) => [groups[0], '[API_KEY]'],
+  },
+  {
     name: 'privateKey',
     label: '[PRIVATE_KEY]',
     // A complete BEGIN...END block is replaced whole. If there is no END line
