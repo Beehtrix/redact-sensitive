@@ -110,6 +110,55 @@ findSensitive('mail a@b.com, card 4111111111111111', { only: ['email'] });
 // [{ type: 'email', value: 'a@b.com', index: 5 }]
 ```
 
+## Command line
+
+Redact a log file without writing any code:
+
+```bash
+npx redact-sensitive app.log > app.redacted.log
+```
+
+Without a file (or with `-`), the CLI reads stdin, so it works in a pipeline:
+
+```bash
+kubectl logs my-pod | npx redact-sensitive
+```
+
+`--only` and `--except` take comma-separated pattern names, the same names
+`redact()` accepts in `options.only` / `options.except` (see the table below):
+
+```bash
+npx redact-sensitive --only email,ipv4 app.log
+npx redact-sensitive --except phone app.log
+```
+
+Run `npx redact-sensitive --help` for the usage text and the full list of names.
+
+- **Output.** The redacted text goes to stdout and is otherwise the input
+  unchanged: no trailing newline is added, and line endings and a leading BOM
+  are kept.
+- **Exit codes.** `0` on success. `1` if the file cannot be read or the input is
+  not valid UTF-8. `2` for a usage error: an unknown option, an unknown pattern
+  name (the message is the same `Unknown name "..."` text `redact()` throws), or
+  more than one file. Errors go to stderr and nothing is written to stdout.
+- **Input must be UTF-8.** Invalid bytes are refused rather than replaced.
+- **Memory.** The whole input is read into memory and redacted in one go. It is
+  not streamed, because some patterns span lines (private key blocks, `key =`
+  followed by a value on the next line), so redacting line by line or chunk by
+  chunk would miss secrets. Peak memory is roughly seven times the input size
+  (about 1 GB for a 135 MB log), and input over V8's maximum string length
+  (about 512 MB) fails with an error. Split very large logs first (for example
+  with `split -C 100m`), at line boundaries that do not cut a multi-line secret.
+- **Untrusted logs.** The `privateKey` pattern gets slow on text with very many
+  `-----BEGIN ... PRIVATE KEY-----` lines and no matching `END` line (the cost
+  grows with the square of the input: about 10 s for 1 MB of such lines). This
+  is how `redact()` itself behaves, so the CLI inherits it. If you pipe logs
+  that an attacker can write to, add `--except privateKey` or bound the input
+  size first.
+- **Node only.** The CLI lives in `bin/` and is not imported by the library, so
+  `require('redact-sensitive')` still works in browsers and Deno unchanged. The
+  CLI has no programmatic API, so there are no extra TypeScript types.
+
 ## Logging
 
 Plug redact-sensitive into your logger so secrets never reach the log store.
@@ -195,6 +244,22 @@ How it works:
 
 Limits: because redaction is per line, a pattern that needs to match across a line break (for example a `custom` pattern containing `\n`, or `token:` with its value on the next line) will not match. Use `redact()` on the whole text if you need that.
 
+## Browser (Vite / webpack)
+
+The package is plain CommonJS with no Node-only dependencies, so Vite and webpack bundle it as-is and the named import works without any plugin or polyfill; the snippet assumes your page has an `<input id="message">` and a `<p id="preview">`:
+
+```js
+// main.js
+import { redact } from 'redact-sensitive';
+
+const input = document.querySelector('#message');
+const preview = document.querySelector('#preview');
+
+input.addEventListener('input', () => {
+  preview.textContent = redact(input.value);
+});
+```
+
 ## TypeScript
 
 Types ship with the package — no `@types/redact-sensitive` install needed.
@@ -236,8 +301,12 @@ object has the same shape as the original.
 | DigitalOcean tokens (`digitalOceanToken`) | `dop_v1_`, `doo_v1_` or `dor_v1_` + 64 hex characters → `[TOKEN]` |
 | Supabase access tokens (`supabaseToken`) | `sbp_`, `sbp_oauth_` or `sbp_v0_` + 40 lowercase hex characters → `[TOKEN]` |
 | Replicate API tokens (`replicateApiToken`) | `r8_` + 37 alphanumeric characters → `[API_KEY]` |
+| New Relic user API keys (`newRelicApiKey`) | `NRAK-` + 27 lowercase letters and digits → `[API_KEY]` |
+| Datadog API keys (`datadogApiKey`) | 32 hex characters, only right after a Datadog API key name such as `DD_API_KEY`, `DATADOG_API_KEY`, `datadog_api_key` or the `DD-API-KEY` header (any case, `_` / `-` optional, `=` or `:`, optional quotes) → key name kept, value → `[API_KEY]`; bare MD5 hashes are left alone |
+| Datadog application keys (`datadogAppKey`) | 40 hex characters, only right after a Datadog application key name such as `DD_APP_KEY`, `DD_APPLICATION_KEY`, `DATADOG_APP_KEY`, `DATADOG_APPLICATION_KEY`, the `DD-APPLICATION-KEY` header, or an unprefixed `app_key` / `application_key` (same matching rules) → key name kept, value → `[API_KEY]`; bare SHA-1 hashes and git commits are left alone |
 | Figma personal access tokens (`figmaToken`) | `figd_` + 40 or more alphanumeric characters → `[TOKEN]` |
 | Notion API tokens (`notionToken`) | `ntn_` or `secret_` + 40 or more alphanumeric characters → `[TOKEN]` |
+| Heroku API tokens (`herokuApiKey`) | `HRKU-` + 60 base64url characters (`A-Z a-z 0-9 _ -`) → `[API_KEY]` (`[TOKEN]` inside a `Bearer` header); bare UUIDs and `HRKU-` + UUID are left alone; tokens glued to longer `[A-Za-z0-9_-]` runs are not matched |
 | Slack incoming webhooks | `https://hooks.slack.com/services/…` (also `hooks.slack-gov.com`) → `[WEBHOOK]` |
 | Private key blocks | `-----BEGIN PRIVATE KEY-----` (also `ENCRYPTED`, `RSA`, `EC`, … and truncated blocks with no `END` line) → `[PRIVATE_KEY]` |
 | SSN | `123-45-6789` → `[SSN]` |

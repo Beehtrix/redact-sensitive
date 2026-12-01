@@ -18,6 +18,13 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   memory: a longer line is truncated and marked `[LINE_TRUNCATED]`. It is a
   separate entry point so the main entry stays free of Node built-ins
   ([#5](https://github.com/sharkohark1234/redact-sensitive/issues/5)).
+- Datadog API keys (32 hex characters) and application keys (40 hex
+  characters) are now redacted as `[API_KEY]`, but only right after a
+  Datadog key name, for example `DD_API_KEY=`, `DATADOG_APP_KEY=`,
+  `datadog_api_key:`, `app_key:` or the `DD-API-KEY` / `DD-APPLICATION-KEY`
+  headers; the key name stays readable and bare MD5 / SHA-1 hashes are
+  left alone
+  ([#98](https://github.com/sharkohark1234/redact-sensitive/issues/98)).
 - PlanetScale service tokens (`pscale_tkn_` followed by 32–64 characters)
   are now redacted as `[TOKEN]`
   ([#105](https://github.com/sharkohark1234/redact-sensitive/issues/105)).
@@ -30,6 +37,11 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Airtable personal access tokens (`pat` followed by 14 alphanumeric
   characters) are now redacted as `[TOKEN]`
   ([#91](https://github.com/sharkohark1234/redact-sensitive/issues/91)).
+- Heroku API tokens (`HRKU-` followed by 60 base64url characters) are now
+  redacted as `[API_KEY]` (`[TOKEN]` when sent in an `Authorization: Bearer`
+  header, which the existing header rule handles first); short lookalikes
+  such as `HRKU-abc` and bare UUIDs are left alone
+  ([#99](https://github.com/sharkohark1234/redact-sensitive/issues/99)).
 - Discord bot tokens (`<24-28 chars>.<6 chars>.<27-34 chars>`) are now
   redacted as `[API_KEY]`; version numbers (`1.2.3`), file names
   (`archive.tar.gz`) and hostnames are left alone
@@ -88,6 +100,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   now redacted as `[API_KEY]`; short lookalikes such as `r8_example` are
   left alone
   ([#104](https://github.com/sharkohark1234/redact-sensitive/issues/104)).
+- New Relic user API keys (`NRAK-` followed by 27 lowercase letters and
+  digits) are now redacted as `[API_KEY]`; other New Relic credentials are
+  left alone
+  ([#95](https://github.com/sharkohark1234/redact-sensitive/issues/95)).
 - Benchmark script: `npm run bench` times `redact()` and
   `findSensitive()` over a 10,000-line synthetic log
   ([#57](https://github.com/sharkohark1234/redact-sensitive/issues/57)).
@@ -131,6 +147,11 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   redacts text live in the browser using the library source directly,
   with no build step and no network calls; the landing page now links
   to it ([#61](https://github.com/sharkohark1234/redact-sensitive/issues/61)).
+- `redact-sensitive` command line tool (`bin/redact-sensitive.js`): redacts a
+  file or stdin to stdout, with `--only` and `--except` taking the same
+  pattern names as `redact()`. Node-only; the library entry point is
+  unchanged
+  ([#4](https://github.com/sharkohark1234/redact-sensitive/issues/4)).
 
 ### Fixed
 

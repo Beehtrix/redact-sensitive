@@ -1190,6 +1190,194 @@ test('replicateApiToken honours pattern filters and labels', () => {
   assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
 });
 
+// --- Issue #95: New Relic user API keys (NRAK-...) ---
+
+// Placeholder assembled at runtime so no key-shaped literal is committed:
+// `NRAK-` followed by a 27-character body that includes a digit.
+const newRelicKey = () => `NRAK-${'a'.repeat(26)}0`;
+
+test('redacts a New Relic user API key as an API key', () => {
+  const key = newRelicKey();
+  assert.equal(redact(key), '[API_KEY]');
+  assert.equal(redact(`Use ${key} for NerdGraph.`), 'Use [API_KEY] for NerdGraph.');
+  assert.equal(redact(`NEW_RELIC_API_KEY=${key}`), 'NEW_RELIC_API_KEY=[API_KEY]');
+  assert.equal(redact(`{"Api-Key":"${key}"}`), '{"Api-Key":"[API_KEY]"}');
+  const found = findSensitive(`key ${key}`);
+  assert.ok(found.some((f) => f.type === 'newRelicApiKey' && f.value === key));
+});
+
+test('New Relic near misses stay untouched', () => {
+  for (const text of [
+    'NRAK-',
+    'NRAK-example',
+    `NRAK-${'a'.repeat(26)}`,
+    `NRAK-${'a'.repeat(28)}`,
+    `NRAK-${'a'.repeat(27)}A`,
+    `NRAK-${'a'.repeat(27)}_`,
+    `NRAK_${'a'.repeat(27)}`,
+    `nrak-${'a'.repeat(27)}`,
+    `xNRAK-${'a'.repeat(27)}`,
+    `NRJS-${'a'.repeat(27)}`,
+    `NRII-${'a'.repeat(27)}`,
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['newRelicApiKey'] }), []);
+  }
+});
+
+test('newRelicApiKey honours pattern filters and labels', () => {
+  const key = newRelicKey();
+  assert.equal(redact(key, { except: ['newRelicApiKey'] }), key);
+  assert.equal(redact(key, { only: ['newRelicApiKey'] }), '[API_KEY]');
+  assert.equal(redact(key, { labels: { newRelicApiKey: '[NEW_RELIC]' } }), '[NEW_RELIC]');
+  assert.equal(redact(key, { keepLabels: false, replacement: '***' }), '***');
+});
+
+// --- Issue #98: Datadog API keys and application keys (context-bound) ---
+
+// Placeholders assembled at runtime so no key-shaped literal is committed:
+// a 32-hex API key and a 40-hex application key. The two differ so a swapped
+// or merged match is visible in the assertions.
+const DD_API = '0123456789abcdef'.repeat(2);
+const DD_APP = 'fedcba9876543210'.repeat(2) + 'fedcba98';
+const DD_ONLY = { only: ['datadogApiKey', 'datadogAppKey'] };
+
+// Each case: [input, expected output with the value replaced by [API_KEY]].
+const DATADOG_REDACTED = [
+  // API key, env-var / config / header / sentence styles
+  [`DD_API_KEY=${DD_API}`, 'DD_API_KEY=[API_KEY]'],
+  [`DATADOG_API_KEY=${DD_API}`, 'DATADOG_API_KEY=[API_KEY]'],
+  [`export DD_API_KEY=${DD_API}`, 'export DD_API_KEY=[API_KEY]'],
+  [`datadog_api_key: ${DD_API}`, 'datadog_api_key: [API_KEY]'],
+  [`DD-API-KEY: ${DD_API}`, 'DD-API-KEY: [API_KEY]'],
+  [`curl -H "DD-API-KEY: ${DD_API}" https://api.datadoghq.com`, 'curl -H "DD-API-KEY: [API_KEY]" https://api.datadoghq.com'],
+  [`Set DD_API_KEY=${DD_API} before starting.`, 'Set DD_API_KEY=[API_KEY] before starting.'],
+  // application key, same styles
+  [`DD_APP_KEY=${DD_APP}`, 'DD_APP_KEY=[API_KEY]'],
+  [`DD_APPLICATION_KEY=${DD_APP}`, 'DD_APPLICATION_KEY=[API_KEY]'],
+  [`DATADOG_APP_KEY=${DD_APP}`, 'DATADOG_APP_KEY=[API_KEY]'],
+  [`datadog_application_key: ${DD_APP}`, 'datadog_application_key: [API_KEY]'],
+  [`DD-APPLICATION-KEY: ${DD_APP}`, 'DD-APPLICATION-KEY: [API_KEY]'],
+  [`curl -H "DD-APPLICATION-KEY: ${DD_APP}" https://api.datadoghq.com`, 'curl -H "DD-APPLICATION-KEY: [API_KEY]" https://api.datadoghq.com'],
+  [`Set DD_APP_KEY=${DD_APP} before starting.`, 'Set DD_APP_KEY=[API_KEY] before starting.'],
+  // quoting
+  [`DD_API_KEY="${DD_API}"`, 'DD_API_KEY="[API_KEY]"'],
+  [`DD_API_KEY='${DD_API}'`, "DD_API_KEY='[API_KEY]'"],
+  [`DD_APP_KEY="${DD_APP}"`, 'DD_APP_KEY="[API_KEY]"'],
+  [`DD_API_KEY: "${DD_API}"`, 'DD_API_KEY: "[API_KEY]"'],
+  [`{"DD-API-KEY": "${DD_API}"}`, '{"DD-API-KEY": "[API_KEY]"}'],
+  [`{"DD_APP_KEY":"${DD_APP}"}`, '{"DD_APP_KEY":"[API_KEY]"}'],
+  // separators, case, prefixes
+  [`DD_API_KEY = ${DD_API}`, 'DD_API_KEY = [API_KEY]'],
+  [`dd_api_key=${DD_API}`, 'dd_api_key=[API_KEY]'],
+  [`Dd-Api-Key: ${DD_API}`, 'Dd-Api-Key: [API_KEY]'],
+  [`datadogApiKey: ${DD_API}`, 'datadogApiKey: [API_KEY]'],
+  [`TF_VAR_datadog_api_key=${DD_API}`, 'TF_VAR_datadog_api_key=[API_KEY]'],
+  // application key without a Datadog prefix (client libraries, config files)
+  [`app_key: ${DD_APP}`, 'app_key: [API_KEY]'],
+  [`application_key: "${DD_APP}"`, 'application_key: "[API_KEY]"'],
+  [`initialize(app_key='${DD_APP}')`, "initialize(app_key='[API_KEY]')"],
+  [`dogrc --app_key=${DD_APP}`, 'dogrc --app_key=[API_KEY]'],
+  // several keys, and neighbouring text that must survive
+  [`- DD_API_KEY=${DD_API}\n- DD_APP_KEY=${DD_APP}`, '- DD_API_KEY=[API_KEY]\n- DD_APP_KEY=[API_KEY]'],
+  [
+    `host=web-1 DD_API_KEY=${DD_API} DD_APP_KEY=${DD_APP} commit=${DD_APP} md5=${DD_API}`,
+    `host=web-1 DD_API_KEY=[API_KEY] DD_APP_KEY=[API_KEY] commit=${DD_APP} md5=${DD_API}`,
+  ],
+  // a bare api_key in datadog.yaml is covered by the existing genericApiKey
+  [`api_key: ${DD_API}`, 'api_key: [API_KEY]'],
+];
+
+test('redacts Datadog API and application keys only after a key name', () => {
+  for (const [input, expected] of DATADOG_REDACTED) {
+    assert.equal(redact(input), expected, input);
+  }
+});
+
+test('findSensitive reports Datadog keys with their pattern type', () => {
+  for (const [text, type] of [
+    [`DD_API_KEY=${DD_API}`, 'datadogApiKey'],
+    [`DD-API-KEY: ${DD_API}`, 'datadogApiKey'],
+    [`DD_APP_KEY=${DD_APP}`, 'datadogAppKey'],
+    [`DD-APPLICATION-KEY: ${DD_APP}`, 'datadogAppKey'],
+  ]) {
+    const found = findSensitive(text, DD_ONLY);
+    assert.deepEqual(found.map((f) => f.type), [type], text);
+    assert.ok(found[0].value.endsWith(type === 'datadogApiKey' ? DD_API : DD_APP), text);
+  }
+});
+
+test('bare hashes and values without a Datadog key name are not redacted', () => {
+  for (const text of [
+    DD_API,
+    DD_APP,
+    `md5: ${DD_API}`,
+    `md5=${DD_API}`,
+    `sha1: ${DD_APP}`,
+    `commit ${DD_APP}`,
+    `git checkout ${DD_APP}`,
+    `checksum=${DD_API}`,
+    `API_KEY_ID=${DD_API}`,
+    `APP_KEY=${DD_API}`,
+    `app_key_id=${DD_APP}`,
+    `MYAPP_KEY=${DD_APP}`,
+    `MY_APP_KEY=${DD_APP}`,
+    `MY-APP-KEY: ${DD_APP}`,
+    `X-APP-KEY: ${DD_APP}`,
+    `APP_KEY=base64:${DD_APP}`,
+    `DD_SITE=${DD_API}`,
+    `DD_CLIENT_TOKEN=${DD_API}`,
+    `DD_API_KEY_FILE=${DD_API}`,
+    `ADD_API_KEY=${DD_API}`,
+    'DD_API_KEY=',
+    'DD_API_KEY=<redacted>',
+    `DD_API_KEY=\n${DD_API}`,
+    `DD_API_KEY and ${DD_API}`,
+  ]) {
+    assert.equal(redact(text), text, text);
+    assert.deepEqual(findSensitive(text, DD_ONLY), [], text);
+  }
+});
+
+test('Datadog near misses: wrong length or non-hex value stay untouched', () => {
+  const unchangedByRedact = [
+    `DD_API_KEY=${DD_API.slice(1)}`,
+    `DD_API_KEY=${DD_API}0`,
+    `DD_API_KEY=${DD_APP}`,
+    `DD_API_KEY=${DD_API.slice(0, 31)}g`,
+    `DD_API_KEY=${DD_API}g`,
+    `DD_API_KEY=${DD_API}_old`,
+    `DD_API_KEY=${DD_API}-prod`,
+    `DD_API_KEY="${DD_API}0"`,
+    `DD_APP_KEY=${DD_APP.slice(1)}`,
+    `DD_APP_KEY=${DD_APP}0`,
+    `DD_APP_KEY=${DD_API}`,
+    `DD_APP_KEY=${DD_APP.slice(0, 39)}z`,
+    `DD_APP_KEY=${DD_APP}_old`,
+  ];
+  // Header names are also seen by the existing genericApiKey pattern, which
+  // redacts any 8+ character value, so only the new patterns are checked.
+  const headerNearMisses = [`DD-API-KEY: ${DD_API.slice(1)}`, `DD-APPLICATION-KEY: ${DD_APP}0`];
+  for (const text of unchangedByRedact) assert.equal(redact(text), text, text);
+  for (const text of [...unchangedByRedact, ...headerNearMisses]) {
+    assert.deepEqual(findSensitive(text, DD_ONLY), [], text);
+  }
+});
+
+test('datadogApiKey and datadogAppKey honour pattern filters and labels', () => {
+  for (const [name, text, expected] of [
+    ['datadogApiKey', `DD_API_KEY=${DD_API}`, 'DD_API_KEY='],
+    ['datadogAppKey', `DD_APP_KEY=${DD_APP}`, 'DD_APP_KEY='],
+  ]) {
+    const other = name === 'datadogApiKey' ? 'datadogAppKey' : 'datadogApiKey';
+    assert.equal(redact(text, { except: [name] }), text);
+    assert.equal(redact(text, { only: [other] }), text);
+    assert.equal(redact(text, { only: [name] }), `${expected}[API_KEY]`);
+    assert.equal(redact(text, { labels: { [name]: '[DATADOG]' } }), `${expected}[DATADOG]`);
+    assert.equal(redact(text, { keepLabels: false, replacement: '***' }), `${expected}***`);
+  }
+});
+
 // --- Issue #79: Figma personal access tokens (figd_...) ---
 
 // Placeholder assembled at runtime so no token-shaped literal is
@@ -1709,6 +1897,103 @@ test('linearApiKey honours pattern filters and labels', () => {
   assert.equal(redact(token, { only: ['linearApiKey'] }), '[API_KEY]');
   assert.equal(redact(token, { labels: { linearApiKey: '[LINEAR]' } }), '[LINEAR]');
   assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+});
+
+// --- Issue #99: Heroku API tokens (HRKU-...) ---
+
+// Placeholder assembled at runtime so no token-shaped literal is committed:
+// `HRKU-` followed by a 60-character base64url body. The body includes `_`
+// and `-` so the tests cover the whole documented alphabet.
+const herokuBody = () => `${'a'.repeat(20)}_${'B'.repeat(20)}-${'c1'.repeat(9)}`;
+const herokuToken = (body = herokuBody()) => `HRKU-${body}`;
+
+test('herokuBody fixture is 60 characters', () => {
+  assert.equal(herokuBody().length, 60);
+});
+
+test('redacts a Heroku API token as an API key', () => {
+  const token = herokuToken();
+  assert.equal(redact(token), '[API_KEY]');
+  assert.equal(redact(`token ${token} leaked`), 'token [API_KEY] leaked');
+  assert.equal(redact(`HEROKU_API_KEY=${token}`), 'HEROKU_API_KEY=[API_KEY]');
+  assert.equal(redact(`{"token":"${token}"}`), '{"token":"[API_KEY]"}');
+  assert.equal(redact(`(${token}), then`), '([API_KEY]), then');
+  assert.equal(redact(`See ${token}.`), 'See [API_KEY].');
+  const found = findSensitive(`key ${token}`);
+  assert.ok(found.some((f) => f.type === 'herokuApiKey' && f.value === token));
+  assert.deepEqual(findSensitive(`key ${token}`, { only: ['herokuApiKey'] }), [
+    { type: 'herokuApiKey', value: token, index: 4 },
+  ]);
+});
+
+test('Heroku tokens whose body starts or ends with _ or - are still redacted', () => {
+  for (const body of [`_${'a'.repeat(59)}`, `-${'a'.repeat(59)}`, `${'a'.repeat(59)}_`, `${'a'.repeat(59)}-`]) {
+    assert.equal(body.length, 60);
+    assert.equal(redact(`token ${herokuToken(body)}`), 'token [API_KEY]');
+  }
+});
+
+test('Heroku Bearer tokens are redacted by the authorization header rule first', () => {
+  const token = herokuToken();
+  assert.equal(redact(`Authorization: Bearer ${token}`), 'Authorization: Bearer [TOKEN]');
+  assert.equal(
+    redact(`Authorization: Bearer ${token}`, { except: ['authHeader'] }),
+    'Authorization: Bearer [API_KEY]',
+  );
+  assert.equal(
+    redact(`Authorization: Bearer ${token}`, { only: ['herokuApiKey'] }),
+    'Authorization: Bearer [API_KEY]',
+  );
+});
+
+test('Heroku near misses, placeholders and bare UUIDs stay untouched', () => {
+  const uuid = '01234567-89ab-cdef-0123-456789abcdef';
+  for (const text of [
+    'HRKU-',
+    'HRKU-abc',
+    'HRKU-...',
+    'Heroku tokens start with HRKU- and are 65 characters long',
+    herokuToken('a'.repeat(59)),
+    herokuToken('a'.repeat(61)),
+    // A trailing `-` or `_` is part of the base64url body, so a 61st
+    // character of either kind makes the run longer than a token.
+    herokuToken(`${'a'.repeat(60)}-`),
+    herokuToken(`${'a'.repeat(60)}_`),
+    herokuToken(`${'a'.repeat(60)}-${'a'.repeat(60)}`),
+    // Characters outside the alphabet end the run, leaving only a short body.
+    herokuToken(`${'a'.repeat(30)}!${'a'.repeat(29)}`),
+    herokuToken(`${'a'.repeat(30)}.${'a'.repeat(29)}`),
+    // Wrong or lowercase prefix, or a prefix glued to a longer word.
+    `hrku-${herokuBody()}`,
+    `HRKU_${herokuBody()}`,
+    `HRKU${herokuBody()}`,
+    `xHRKU-${herokuBody()}`,
+    `_HRKU-${herokuBody()}`,
+    `-HRKU-${herokuBody()}`,
+    // Bare UUIDs and the HRKU-+UUID shape are not covered.
+    uuid,
+    `HEROKU_API_KEY ${uuid}`,
+    `HRKU-${uuid}`,
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['herokuApiKey'] }), []);
+  }
+});
+
+test('two Heroku tokens in one line are each redacted', () => {
+  const a = herokuToken();
+  const b = herokuToken('c'.repeat(60));
+  assert.equal(redact(`${a} ${b}`), '[API_KEY] [API_KEY]');
+  assert.equal(redact(`${a},${b}`), '[API_KEY],[API_KEY]');
+});
+
+test('herokuApiKey honours pattern filters and labels', () => {
+  const token = herokuToken();
+  assert.equal(redact(token, { except: ['herokuApiKey'] }), token);
+  assert.equal(redact(token, { only: ['herokuApiKey'] }), '[API_KEY]');
+  assert.equal(redact(token, { labels: { herokuApiKey: '[HEROKU]' } }), '[HEROKU]');
+  assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+  assert.equal(redact(token, { only: ['email'] }), token);
 });
 
 // --- Issue #51: Mapbox secret tokens (sk.eyJ...) ---

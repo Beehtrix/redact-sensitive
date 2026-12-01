@@ -375,6 +375,15 @@ const PATTERNS = [
     regex: /\br8_[A-Za-z0-9]{37}\b/g,
   },
   {
+    name: 'newRelicApiKey',
+    label: '[API_KEY]',
+    // New Relic user API keys: the literal `NRAK-` prefix followed by exactly
+    // 27 lowercase letters and digits. Word boundaries keep longer
+    // alphanumeric strings and other New Relic credentials (`NRJS-`, `NRII-`)
+    // untouched.
+    regex: /\bNRAK-[a-z0-9]{27}\b/g,
+  },
+  {
     name: 'figmaToken',
     label: '[TOKEN]',
     // Figma personal access tokens: the literal `figd_` prefix followed by
@@ -551,6 +560,49 @@ const PATTERNS = [
     // (archive.tar.gz) and hostnames untouched, and the lookarounds
     // mean a longer run is not a token either (no partial match).
     regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{24,28}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,34}(?![A-Za-z0-9_-])/g,
+  },
+  {
+    name: 'herokuApiKey',
+    label: '[API_KEY]',
+    // Heroku OAuth access tokens: the literal `HRKU-` prefix followed by
+    // exactly 60 base64url characters (65 in total). `-` and `_` belong to
+    // that alphabet, so the lookarounds treat them as token characters: a
+    // token glued to a longer run (`x-HRKU-...`, or a 61st body character
+    // that happens to be `-` or `_`) is not a token and is left alone, while
+    // sentence punctuation such as `.`, `,` or `)` after a token still ends
+    // it. Older unprefixed UUID tokens are deliberately not matched.
+    regex: /(?<![A-Za-z0-9_-])HRKU-[A-Za-z0-9_-]{60}(?![A-Za-z0-9_-])/g,
+  },
+  {
+    name: 'datadogApiKey',
+    label: '[API_KEY]',
+    // Datadog API keys are exactly 32 hex characters — the same shape as an
+    // MD5 hash — so this is context-bound: the value is redacted only right
+    // after a Datadog key name (`DD_API_KEY`, `DATADOG_API_KEY`,
+    // `datadog_api_key`, the `DD-API-KEY` header, camelCase `datadogApiKey`).
+    // The name stays readable; only the value is replaced. An optional quote
+    // may follow the name (JSON keys) and precede the value, and `:` or `=`
+    // may be padded with spaces or tabs, but not newlines. The name must not
+    // start inside a longer word (`ADD_API_KEY`) and the value must not run
+    // on into more key characters, so a 31- or 33-character run is left
+    // alone. Hex digits match in either case (the `i` flag).
+    regex: /(?<![A-Za-z0-9])((?:DD|DATADOG)[_-]?API[_-]?KEY["']?[ \t]*[:=][ \t]*["']?)[0-9a-f]{32}(?![\w-])/gi,
+    labelFor: (match, groups) => [groups[0], '[API_KEY]'],
+  },
+  {
+    name: 'datadogAppKey',
+    label: '[API_KEY]',
+    // Datadog application keys are exactly 40 hex characters — the same shape
+    // as a SHA-1 hash or git commit — so, like datadogApiKey, only the value
+    // right after a key name is redacted (`DD_APP_KEY`, `DD_APPLICATION_KEY`,
+    // `DATADOG_APP_KEY`, `DATADOG_APPLICATION_KEY`, the `DD-APPLICATION-KEY`
+    // header). The unprefixed `app_key` / `application_key` form used by the
+    // Datadog client libraries and config files is accepted too, but only as
+    // a whole name: it must not sit inside a longer `_`- or `-`-joined name
+    // (`MY_APP_KEY`, `X-APP-KEY`), though a `-` / `--` CLI flag prefix is
+    // fine. A bare 40-hex string, or one after any other name, stays readable.
+    regex: /((?:(?<![A-Za-z0-9])(?:DD|DATADOG)[_-]?APP(?:LICATION)?[_-]?KEY|(?<![A-Za-z0-9_])(?<![A-Za-z0-9_]-)APP(?:LICATION)?[_-]?KEY)["']?[ \t]*[:=][ \t]*["']?)[0-9a-f]{40}(?![\w-])/gi,
+    labelFor: (match, groups) => [groups[0], '[API_KEY]'],
   },
   {
     name: 'privateKey',
