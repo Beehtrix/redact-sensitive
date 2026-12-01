@@ -493,3 +493,13 @@ test('redactStream closes a held key when its END marker is in the dropped part 
     assert.equal(await run(splitEvery(Buffer.from(text), size)), '[PRIVATE_KEY]\nafter [EMAIL]\n', `chunk ${size}`);
   }
 });
+
+test('redactStream does not leak the start of a one-line key that is longer than maxLineLength', async () => {
+  const key = '-----BEGIN PRIVATE KEY-----\\n' + 'MIIEvQIBADANBgkqhkiG9w0B'.repeat(70) + '\\n-----END PRIVATE KEY-----';
+  const text = `key: ${key} tail a@b.com\n`;
+  for (const size of [1, 50, 100000]) {
+    const output = await run(splitEvery(Buffer.from(text), size), { maxLineLength: 200 });
+    assert.ok(!output.includes('MIIEvQ'), `chunk ${size}: ${output}`);
+    assert.ok(output.endsWith('[LINE_TRUNCATED]\n'), `chunk ${size}: ${output}`);
+  }
+});
