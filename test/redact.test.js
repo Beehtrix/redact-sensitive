@@ -1193,8 +1193,8 @@ test('replicateApiToken honours pattern filters and labels', () => {
 // --- Issue #95: New Relic user API keys (NRAK-...) ---
 
 // Placeholder assembled at runtime so no key-shaped literal is committed:
-// `NRAK-` followed by a 27-character body.
-const newRelicKey = () => `NRAK-${'a'.repeat(27)}`;
+// `NRAK-` followed by a 27-character body that includes a digit.
+const newRelicKey = () => `NRAK-${'a'.repeat(26)}0`;
 
 test('redacts a New Relic user API key as an API key', () => {
   const key = newRelicKey();
