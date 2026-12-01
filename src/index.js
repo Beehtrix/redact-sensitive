@@ -610,7 +610,9 @@ const PATTERNS = [
     // A complete BEGIN...END block is replaced whole. If there is no END line
     // (a log line cut off mid-key), the header plus the base64 lines that
     // follow it (16+ chars each, so ordinary words are not swallowed) are replaced.
-    regex: /-----BEGIN (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----(?:[\s\S]*?-----END (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|(?:\r?\n[A-Za-z0-9+/]{16,}={0,2})*)/g,
+    // The body never runs past another BEGIN line, so an unterminated header
+    // stops at the next one instead of rescanning the rest of the input.
+    regex: /-----BEGIN (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|(?:\r?\n[A-Za-z0-9+/]{16,}={0,2})*)/g,
   },
   {
     name: 'jwt',

@@ -8,6 +8,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Fixed Deno testing environment to support native type-checking. The Deno test command is now simply `deno test --allow-read --unstable-detect-cjs test/` without the `--no-check` flag.
   ([#82](https://github.com/sharkohark1234/redact-sensitive/issues/82)).
 
+### Fixed
+
+- The `privateKey` pattern no longer takes quadratic time on input with many
+  `-----BEGIN ... PRIVATE KEY-----` lines and no `END` line: a block now
+  stops at the next `BEGIN` line instead of rescanning the rest of the input
+  from every header. Unterminated blocks are still redacted
+  ([#113](https://github.com/sharkohark1234/redact-sensitive/issues/113)).
+
 ### Added
 
 - Datadog API keys (32 hex characters) and application keys (40 hex

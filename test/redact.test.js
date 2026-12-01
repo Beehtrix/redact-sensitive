@@ -120,6 +120,31 @@ test('two complete private key blocks are redacted separately', () => {
 
 });
 
+test('many private key BEGIN lines with no END redact in linear time', () => {
+  const lines = 40000;
+  const input = '-----BEGIN PRIVATE KEY-----\n'.repeat(lines);
+  const start = process.hrtime.bigint();
+  const out = redact(input);
+  const ms = Number(process.hrtime.bigint() - start) / 1e6;
+  assert.equal(out, '[PRIVATE_KEY]\n'.repeat(lines));
+  assert.ok(ms < 1000, `redaction took ${ms.toFixed(0)} ms`);
+});
+
+test('an unterminated private key at the end of a long input is still redacted', () => {
+  const noise = '-----BEGIN PRIVATE KEY-----\n'.repeat(5000);
+  assert.equal(
+    redact(noise + '-----BEGIN RSA PRIVATE KEY-----\nMIIBvTCCAUYgAwIBAgIMIIBvTCCAUYgAwIBAgI'),
+    '[PRIVATE_KEY]\n'.repeat(5000) + '[PRIVATE_KEY]'
+  );
+});
+
+test('a complete private key block after an unterminated one is still redacted whole', () => {
+  assert.equal(
+    redact('-----BEGIN PRIVATE KEY-----\nMIIBvTCCAUYgAwIBAgI=\n-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\ntail'),
+    '[PRIVATE_KEY]\n[PRIVATE_KEY]\ntail'
+  );
+});
+
 test('redacts a password inside a URL only, keeping the rest', () => {
   assert.equal(
     redact('https://user:hunter2@example.com/x'),
