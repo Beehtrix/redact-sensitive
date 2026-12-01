@@ -1593,6 +1593,44 @@ test('resendApiKey honours pattern filters and labels', () => {
   assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
 });
 
+// --- Issue #101: OpenRouter API keys (sk-or-v1-...) ---
+
+// Placeholder assembled at runtime so no key-shaped literal is committed:
+// `sk-or-v1-` + 64 lowercase hex characters, the documented OpenRouter shape.
+const openRouterToken = () => `sk-or-v1-${'a1'.repeat(32)}`;
+
+test('redacts an OpenRouter API key as an API key', () => {
+  const token = openRouterToken();
+  assert.equal(redact(`key is ${token}`), 'key is [API_KEY]');
+  assert.equal(redact(`OPENROUTER_API_KEY=${token}`), 'OPENROUTER_API_KEY=[API_KEY]');
+  assert.equal(redact(`{"apiKey":"${token}"}`), '{"apiKey":"[API_KEY]"}');
+  const found = findSensitive(`key is ${token}`);
+  assert.ok(found.some((f) => f.type === 'openRouterApiKey' && f.value === token));
+});
+
+test('short or malformed sk-or-v1- strings stay untouched', () => {
+  for (const text of [
+    'sk-or-v1-',
+    'sk-or-v1-abc',
+    'sk-or-v1-...',
+    `sk-or-v1-${'a'.repeat(63)}`,
+    `sk-or-v1-${'a'.repeat(65)}`,
+    `sk-or-v1-${'A1'.repeat(32)}`,
+    `sk-or-v2-${'a1'.repeat(32)}`,
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['openRouterApiKey'] }), []);
+  }
+});
+
+test('openRouterApiKey honours pattern filters and labels', () => {
+  const token = openRouterToken();
+  assert.equal(redact(token, { except: ['openRouterApiKey'] }), token);
+  assert.equal(redact(token, { only: ['openRouterApiKey'] }), '[API_KEY]');
+  assert.equal(redact(token, { labels: { openRouterApiKey: '[OPENROUTER]' } }), '[OPENROUTER]');
+  assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+});
+
 // --- Issue #53: Linear API keys (lin_api_...) ---
 
 // Placeholder assembled at runtime so no key-shaped literal is

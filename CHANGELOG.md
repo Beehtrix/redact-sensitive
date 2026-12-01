@@ -9,6 +9,9 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- OpenRouter API keys (`sk-or-v1-` followed by 64 lowercase hex characters)
+  are now redacted as `[API_KEY]`
+  ([#101](https://github.com/sharkohark1234/redact-sensitive/issues/101)).
 - Grafana service account tokens (`glsa_<32 chars>_<8 hex chars>`) are now
   redacted as `[TOKEN]`
   ([#96](https://github.com/sharkohark1234/redact-sensitive/issues/96)).
