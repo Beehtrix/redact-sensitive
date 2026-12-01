@@ -10,6 +10,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Replicate API tokens (`r8_` followed by 37 alphanumeric characters) are
+  now redacted as `[API_KEY]`; short lookalikes such as `r8_example` are
+  left alone
+  ([#104](https://github.com/sharkohark1234/redact-sensitive/issues/104)).
 - OpenRouter API keys (`sk-or-v1-` followed by 64 lowercase hex characters)
   are now redacted as `[API_KEY]`
   ([#101](https://github.com/sharkohark1234/redact-sensitive/issues/101)).

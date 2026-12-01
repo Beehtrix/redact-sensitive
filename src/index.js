@@ -366,6 +366,15 @@ const PATTERNS = [
     regex: /\bhf_[A-Za-z0-9]{34}\b/g,
   },
   {
+    name: 'replicateApiToken',
+    label: '[API_KEY]',
+    // Replicate API tokens: the literal `r8_` prefix followed by 37
+    // alphanumeric characters (40 in total). Replicate documents the length
+    // and prefix, not the charset. The exact length and word boundaries keep
+    // short placeholders such as `r8_example` untouched.
+    regex: /\br8_[A-Za-z0-9]{37}\b/g,
+  },
+  {
     name: 'figmaToken',
     label: '[TOKEN]',
     // Figma personal access tokens: the literal `figd_` prefix followed by

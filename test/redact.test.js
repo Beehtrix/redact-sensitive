@@ -1992,3 +1992,41 @@ test('version numbers, file names, hostnames and wrong-shape Discord tokens stay
     assert.deepEqual(findSensitive(text, { only: ['discordBotToken'] }), []);
   }
 });
+
+// --- Issue #104: Replicate API tokens (r8_...) ---
+
+// Placeholder assembled at runtime so no token-shaped literal is committed:
+// `r8_` followed by a 37-character body (40 characters in total).
+const replicateToken = () => `r8_${'a'.repeat(37)}`;
+
+test('redacts a Replicate API token as an API key', () => {
+  const token = replicateToken();
+  assert.equal(redact(`token ${token}`), 'token [API_KEY]');
+  assert.equal(redact(`REPLICATE_API_TOKEN=${token}`), 'REPLICATE_API_TOKEN=[API_KEY]');
+  assert.equal(redact(`{"token":"${token}"}`), '{"token":"[API_KEY]"}');
+  const found = findSensitive(`token ${token}`);
+  assert.ok(found.some((f) => f.type === 'replicateApiToken' && f.value === token));
+});
+
+test('short r8_ strings and near misses stay untouched', () => {
+  for (const text of [
+    'r8_',
+    'r8_example',
+    'r8_...',
+    `r8_${'a'.repeat(36)}`,
+    `r8_${'a'.repeat(38)}`,
+    `r8-${'a'.repeat(37)}`,
+    `xr8_${'a'.repeat(37)}`,
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['replicateApiToken'] }), []);
+  }
+});
+
+test('replicateApiToken honours pattern filters and labels', () => {
+  const token = replicateToken();
+  assert.equal(redact(token, { except: ['replicateApiToken'] }), token);
+  assert.equal(redact(token, { only: ['replicateApiToken'] }), '[API_KEY]');
+  assert.equal(redact(token, { labels: { replicateApiToken: '[REPLICATE]' } }), '[REPLICATE]');
+  assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+});
