@@ -1992,3 +1992,33 @@ test('version numbers, file names, hostnames and wrong-shape Discord tokens stay
     assert.deepEqual(findSensitive(text, { only: ['discordBotToken'] }), []);
   }
 });
+
+// --- Issue #105: PlanetScale service tokens (pscale_tkn_ + 32-64 chars) ---
+
+test('redacts PlanetScale service tokens and keeps near misses', () => {
+  const token32 = 'pscale_tkn_' + 'A1_=.'.repeat(6) + 'ab';
+  const token64 = 'pscale_tkn_' + 'A'.repeat(63) + '-';
+  assert.equal(redact(token32), '[TOKEN]');
+  assert.equal(redact(token64), '[TOKEN]');
+  assert.equal(redact(`PlanetScale token ${token32} leaked`), 'PlanetScale token [TOKEN] leaked');
+  assert.equal(redact(`PLANETSCALE_TOKEN=${token32}`), 'PLANETSCALE_TOKEN=[TOKEN]');
+
+  assert.equal(redact(token32, { except: ['planetscaleServiceToken'] }), token32);
+  assert.equal(redact(token32, { only: ['planetscaleServiceToken'] }), '[TOKEN]');
+  assert.equal(
+    redact(token32, { labels: { planetscaleServiceToken: '[PSCALE]' } }),
+    '[PSCALE]',
+  );
+
+  for (const text of [
+    'PlanetScale service tokens start with pscale_tkn_...',
+    'pscale_tkn_' + 'A'.repeat(31),
+    'pscale_tkn_' + 'A'.repeat(65),
+    'pscale_oauth_' + 'A'.repeat(32),
+    'pscale_pw_' + 'A'.repeat(32),
+    'my_' + token32,
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['planetscaleServiceToken'] }), []);
+  }
+});

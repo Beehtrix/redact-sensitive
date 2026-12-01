@@ -469,6 +469,15 @@ const PATTERNS = [
     regex: /(?<![A-Za-z0-9_-])glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}(?![A-Za-z0-9_-])/g,
   },
   {
+    name: 'planetscaleServiceToken',
+    label: '[TOKEN]',
+    // PlanetScale service tokens: the literal `pscale_tkn_` prefix followed
+    // by 32 to 64 characters from letters, digits, `_`, `=`, `.` and `-`.
+    // The word boundary before the prefix and the trailing lookahead keep
+    // placeholders such as `pscale_tkn_...` and longer runs untouched.
+    regex: /\bpscale_tkn_[A-Za-z0-9_=.-]{32,64}(?![A-Za-z0-9_=.-])/g,
+  },
+  {
     name: 'mapboxSecretToken',
     label: '[API_KEY]',
     // Mapbox secret tokens: the literal `sk.` prefix followed by a JWT
