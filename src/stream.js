@@ -223,8 +223,9 @@ class RedactTransform extends Transform {
       this.block += text;
       return;
     }
-    const end = closing ? `\n${SYNTHETIC_KEY_END}` : '';
-    this.block += text.slice(0, MAX_BLOCK_LINE_LENGTH) + end + lineEnding(text);
+    const kept = text.slice(0, MAX_BLOCK_LINE_LENGTH);
+    const end = closing && lastKeyMarker(kept)?.kind !== 'END' ? `\n${SYNTHETIC_KEY_END}` : '';
+    this.block += kept + end + lineEnding(text);
   }
 
   // At the size cap, release what came before the last open BEGIN and keep
@@ -299,15 +300,31 @@ class RedactTransform extends Transform {
   // The truncated line ended. Inside a key block, its dropped part was key
   // text: an END marker there closes the block. Outside one, restore the line
   // ending, and hold the lines that follow if a BEGIN was left open.
+  _endDiscardInBlock(lastKind, eol) {
+    if (lastKind === 'END') {
+      if (lastKeyMarker(this.block)?.kind !== 'END') this.block += `\n${SYNTHETIC_KEY_END}`;
+      return this._endBlock() + eol;
+    }
+    if (lastKind !== 'BEGIN') return '';
+    // A new key began in the dropped part. A block that already has its END
+    // is complete; otherwise the new key continues it.
+    let released = '';
+    if (lastKeyMarker(this.block)?.kind === 'END') {
+      released = this._endBlock() + eol;
+      this.block = SYNTHETIC_KEY_HEADER;
+      this.keyStart = 0;
+    } else {
+      this.block += eol + SYNTHETIC_KEY_HEADER;
+      this.keyStart = this.block.length - SYNTHETIC_KEY_HEADER.length;
+    }
+    return released;
+  }
+
   _endDiscard() {
     const { endsWithCR, inBlock, lastKind } = this.discard;
     this.discard = null;
     const eol = endsWithCR ? '\r\n' : '\n';
-    if (inBlock && this.block !== null) {
-      if (lastKind !== 'END') return '';
-      this.block += `\n${SYNTHETIC_KEY_END}`;
-      return this._endBlock() + eol;
-    }
+    if (inBlock && this.block !== null) return this._endDiscardInBlock(lastKind, eol);
     if (lastKind === 'BEGIN') {
       this.block = SYNTHETIC_KEY_HEADER;
       this.keyStart = 0;

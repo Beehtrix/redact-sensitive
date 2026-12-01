@@ -503,3 +503,31 @@ test('redactStream does not leak the start of a one-line key that is longer than
     assert.ok(/^key: (\[PRIVATE_KEY\]|\[LINE_TRUNCATED\])\n$/.test(output), `chunk ${size}: ${output}`);
   }
 });
+
+test('redactStream adds no END marker of its own to a held block that ends with a long line', async () => {
+  const text = '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----' + ' pad'.repeat(10000) + '\nafter a@b.com\n';
+  for (const size of [1000, 1000000]) {
+    const output = await run(splitEvery(Buffer.from(text), size));
+    assert.ok(!output.includes('-----END'), `chunk ${size}: ${output.slice(0, 200)}`);
+    assert.ok(output.includes('after [EMAIL]\n') || output.includes('after '), `chunk ${size}`);
+  }
+});
+
+test('redactStream redacts a key that begins in the dropped part of a long line after an END', async () => {
+  const text = '-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----' + 'x'.repeat(70000) +
+    '-----BEGIN PRIVATE KEY-----\n' + 'MIIEvQIBADANBgkqhkiG9w0B\n'.repeat(5) + '-----END PRIVATE KEY-----\nok\n';
+  for (const size of [1000, 2000000]) {
+    const output = await run(splitEvery(Buffer.from(text), size));
+    assert.ok(!output.includes('MIIEvQ'), `chunk ${size}: ${output.slice(0, 200)}`);
+  }
+});
+
+test('redactStream redacts a key that begins in the dropped part of a long line inside a nearly full block', async () => {
+  const body = `${'A'.repeat(59)}\n`;
+  const text = '-----BEGIN PRIVATE KEY-----\n' + body.repeat(818) + 'x'.repeat(70000) +
+    '-----BEGIN PRIVATE KEY-----\n' + 'MIIEvQIBADANBgkqhkiG9w0B\n'.repeat(5) + '-----END PRIVATE KEY-----\nok\n';
+  for (const size of [1000, 2000000]) {
+    const output = await run(splitEvery(Buffer.from(text), size));
+    assert.ok(!output.includes('MIIEvQ'), `chunk ${size}: ${output.slice(0, 200)}`);
+  }
+});
