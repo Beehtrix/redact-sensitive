@@ -375,6 +375,15 @@ const PATTERNS = [
     regex: /\br8_[A-Za-z0-9]{37}\b/g,
   },
   {
+    name: 'newRelicApiKey',
+    label: '[API_KEY]',
+    // New Relic user API keys: the literal `NRAK-` prefix followed by exactly
+    // 27 lowercase letters and digits. Word boundaries keep longer
+    // alphanumeric strings and other New Relic credentials (`NRJS-`, `NRII-`)
+    // untouched.
+    regex: /\bNRAK-[a-z0-9]{27}\b/g,
+  },
+  {
     name: 'figmaToken',
     label: '[TOKEN]',
     // Figma personal access tokens: the literal `figd_` prefix followed by

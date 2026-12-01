@@ -203,6 +203,7 @@ object has the same shape as the original.
 | DigitalOcean tokens (`digitalOceanToken`) | `dop_v1_`, `doo_v1_` or `dor_v1_` + 64 hex characters → `[TOKEN]` |
 | Supabase access tokens (`supabaseToken`) | `sbp_`, `sbp_oauth_` or `sbp_v0_` + 40 lowercase hex characters → `[TOKEN]` |
 | Replicate API tokens (`replicateApiToken`) | `r8_` + 37 alphanumeric characters → `[API_KEY]` |
+| New Relic user API keys (`newRelicApiKey`) | `NRAK-` + 27 lowercase letters and digits → `[API_KEY]` |
 | Figma personal access tokens (`figmaToken`) | `figd_` + 40 or more alphanumeric characters → `[TOKEN]` |
 | Notion API tokens (`notionToken`) | `ntn_` or `secret_` + 40 or more alphanumeric characters → `[TOKEN]` |
 | Slack incoming webhooks | `https://hooks.slack.com/services/…` (also `hooks.slack-gov.com`) → `[WEBHOOK]` |
