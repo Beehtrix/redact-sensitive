@@ -80,6 +80,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   now redacted as `[API_KEY]`; short lookalikes such as `r8_example` are
   left alone
   ([#104](https://github.com/sharkohark1234/redact-sensitive/issues/104)).
+- New Relic user API keys (`NRAK-` followed by 27 lowercase letters and
+  digits) are now redacted as `[API_KEY]`; other New Relic credentials are
+  left alone
+  ([#95](https://github.com/sharkohark1234/redact-sensitive/issues/95)).
 - Benchmark script: `npm run bench` times `redact()` and
   `findSensitive()` over a 10,000-line synthetic log
   ([#57](https://github.com/sharkohark1234/redact-sensitive/issues/57)).

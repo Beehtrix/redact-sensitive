@@ -1190,6 +1190,50 @@ test('replicateApiToken honours pattern filters and labels', () => {
   assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
 });
 
+// --- Issue #95: New Relic user API keys (NRAK-...) ---
+
+// Placeholder assembled at runtime so no key-shaped literal is committed:
+// `NRAK-` followed by a 27-character body.
+const newRelicKey = () => `NRAK-${'a'.repeat(27)}`;
+
+test('redacts a New Relic user API key as an API key', () => {
+  const key = newRelicKey();
+  assert.equal(redact(key), '[API_KEY]');
+  assert.equal(redact(`Use ${key} for NerdGraph.`), 'Use [API_KEY] for NerdGraph.');
+  assert.equal(redact(`NEW_RELIC_API_KEY=${key}`), 'NEW_RELIC_API_KEY=[API_KEY]');
+  assert.equal(redact(`{"Api-Key":"${key}"}`), '{"Api-Key":"[API_KEY]"}');
+  const found = findSensitive(`key ${key}`);
+  assert.ok(found.some((f) => f.type === 'newRelicApiKey' && f.value === key));
+});
+
+test('New Relic near misses stay untouched', () => {
+  for (const text of [
+    'NRAK-',
+    'NRAK-example',
+    `NRAK-${'a'.repeat(26)}`,
+    `NRAK-${'a'.repeat(28)}`,
+    `NRAK-${'a'.repeat(26)}A`,
+    `NRAK-${'a'.repeat(26)}_`,
+    `NRAK_${'a'.repeat(27)}`,
+    `nrak-${'a'.repeat(27)}`,
+    `NRAK-${'A'.repeat(27)}`,
+    `xNRAK-${'a'.repeat(27)}`,
+    `NRJS-${'a'.repeat(27)}`,
+    `NRII-${'a'.repeat(27)}`,
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['newRelicApiKey'] }), []);
+  }
+});
+
+test('newRelicApiKey honours pattern filters and labels', () => {
+  const key = newRelicKey();
+  assert.equal(redact(key, { except: ['newRelicApiKey'] }), key);
+  assert.equal(redact(key, { only: ['newRelicApiKey'] }), '[API_KEY]');
+  assert.equal(redact(key, { labels: { newRelicApiKey: '[NEW_RELIC]' } }), '[NEW_RELIC]');
+  assert.equal(redact(key, { keepLabels: false, replacement: '***' }), '***');
+});
+
 // --- Issue #79: Figma personal access tokens (figd_...) ---
 
 // Placeholder assembled at runtime so no token-shaped literal is
