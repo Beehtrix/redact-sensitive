@@ -13,9 +13,11 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `redactStream(options?)` in `redact-sensitive/src/stream`: a Node.js
   `Transform` stream that redacts text line by line as it flows through, with
   the same options as `redact()`. Secrets split across chunks, multi-byte UTF-8
-  and `\r\n` line endings are handled, private key blocks are redacted whole
-  and over-long lines are truncated to keep memory bounded. It is a separate entry point so the main entry stays free of Node
-  built-ins ([#5](https://github.com/sharkohark1234/redact-sensitive/issues/5)).
+  and `\r\n` line endings are handled, and private key blocks up to 64 KiB
+  are redacted whole. The extra `maxLineLength` option (default 1 MiB) bounds
+  memory: a longer line is truncated and marked `[LINE_TRUNCATED]`. It is a
+  separate entry point so the main entry stays free of Node built-ins
+  ([#5](https://github.com/sharkohark1234/redact-sensitive/issues/5)).
 - PlanetScale service tokens (`pscale_tkn_` followed by 32–64 characters)
   are now redacted as `[TOKEN]`
   ([#105](https://github.com/sharkohark1234/redact-sensitive/issues/105)).

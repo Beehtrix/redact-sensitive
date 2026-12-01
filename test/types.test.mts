@@ -65,7 +65,7 @@ test('redactStream type: takes RedactOptions and returns a Transform stream', as
   await new Promise((resolve) => stream.on('end', resolve));
   assert.equal(chunks.join(''), 'Contact [EMAIL] 555-123-4567\n');
   const plain: RedactOptions = { only: ['email'] };
-  // RedactOptions is assignable to RedactStreamOptions: same options as redact().
+  // The same options object works for redact() and redactStream().
   const accepted: RedactStreamOptions = plain;
   assert.equal(typeof redactStream(accepted).pipe, 'function');
 });

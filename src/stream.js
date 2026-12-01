@@ -30,14 +30,28 @@ const MAX_BLOCK_LENGTH = 64 * 1024;
 const KEY_BEGIN = /-----BEGIN (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/;
 const KEY_END = /-----END (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/;
 
-// What the `privateKey` pattern swallows after a header with no END line:
-// base64 body lines of 16+ characters. Also used to finish off a key whose
-// block was released early at MAX_BLOCK_LENGTH.
-const KEY_BODY_LINE = /^(?:[A-Za-z0-9+/]{16,}={0,2}|-----END (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----)\r?\n?$/;
+// What counts as the rest of a private key once its block was released
+// early: a base64 body line of 16+ characters, or the END line, optionally
+// after a log prefix such as a timestamp.
+const KEY_BODY_LINE = /(?:^|[\s:|>\]])(?:[A-Za-z0-9+/]{16,}={0,2}|-----END (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----)\r?\n?$/;
+
+// Longer than any BEGIN header, to spot one split across dropped chunks.
+const KEY_HEADER_TAIL = 48;
 
 function startsKeyBlock(line) {
   const begin = KEY_BEGIN.exec(line);
   return begin !== null && !KEY_END.test(line.slice(begin.index + begin[0].length));
+}
+
+// findSensitive() loops forever on a custom pattern without the g flag, so
+// hand it g-flagged RegExp objects. redact() itself is not affected.
+function scanOptions(options) {
+  if (!options.custom) return options;
+  const custom = options.custom.map((entry) => {
+    const regex = entry instanceof RegExp ? entry : new RegExp(entry.pattern, entry.flags || 'g');
+    return regex.global ? regex : new RegExp(regex.source, regex.flags + 'g');
+  });
+  return { ...options, custom };
 }
 
 function keyPatternEnabled(options) {
@@ -48,9 +62,9 @@ function keyPatternEnabled(options) {
 // Picks where to truncate an over-long line: `overlap` characters before the
 // end, moved back to the start of any match that crosses that point so no
 // complete secret is cut in half.
-function safeCut(text, options, overlap) {
+function safeCut(text, scan, overlap) {
   let cut = text.length - overlap;
-  const matches = findSensitive(text, options);
+  const matches = findSensitive(text, scan);
   let moved = true;
   while (moved) {
     moved = false;
@@ -70,6 +84,7 @@ class RedactTransform extends Transform {
   constructor(options, maxLineLength) {
     super();
     this.options = options;
+    this.scan = scanOptions(options);
     this.maxLineLength = maxLineLength;
     this.overlap = Math.min(MAX_OVERLAP, Math.floor(maxLineLength / 2));
     this.keysEnabled = keyPatternEnabled(options);
@@ -79,6 +94,8 @@ class RedactTransform extends Transform {
     // True while the rest of a truncated line is being dropped.
     this.discarding = false;
     this.droppedEndsWithCR = false;
+    // The last few dropped characters, to spot a key header split across chunks.
+    this.droppedTail = '';
     // Lines of a private key block being held back, or null when not in one.
     this.block = null;
     // True after a key block was released early: its remaining body lines
@@ -120,6 +137,7 @@ class RedactTransform extends Transform {
     while (start < text.length) {
       const newline = text.indexOf('\n', start);
       if (this.discarding) {
+        this._scanDropped(text.slice(start, newline === -1 ? text.length : newline));
         if (newline === -1) {
           this.droppedEndsWithCR = text.endsWith('\r');
           return out;
@@ -139,6 +157,14 @@ class RedactTransform extends Transform {
     this.carry += text.slice(start);
     if (this.carry.length > this.maxLineLength) out += this._splitLongLine();
     return out;
+  }
+
+  // A key header can sit in the part of a long line that is dropped. The
+  // key's body lines follow on the next lines, so protect them.
+  _scanDropped(piece) {
+    const seen = this.droppedTail + piece;
+    if (this.keysEnabled && startsKeyBlock(seen)) this.finishingKey = true;
+    this.droppedTail = seen.slice(-KEY_HEADER_TAIL);
   }
 
   // `line` is a complete line including its line ending (the final line of
@@ -176,7 +202,7 @@ class RedactTransform extends Transform {
   // secret, so the rest of the line is dropped rather than passed on.
   _truncate(text) {
     const prefix = text.slice(0, this.maxLineLength);
-    const cut = safeCut(prefix, this.options, this.overlap);
+    const cut = safeCut(prefix, this.scan, this.overlap);
     return redact(prefix.slice(0, cut), this.options) + TRUNCATED_MARKER;
   }
 
@@ -186,22 +212,32 @@ class RedactTransform extends Transform {
     const text = this.block;
     this.block = null;
     this.finishingKey = releasedEarly;
-    return redact(text, this.options);
+    if (!releasedEarly) return redact(text, this.options);
+    // No END line yet, so the rest of the held key is still unknown. Like the
+    // privateKey pattern on a block with no END, drop the body lines that
+    // follow the header, with or without a log prefix.
+    const lines = text.match(/[^\n]*\n|[^\n]+$/g);
+    let next = 1;
+    while (next < lines.length && KEY_BODY_LINE.test(lines[next])) next += 1;
+    return this._plainLine(lines[0]) + redact(lines.slice(next).join(''), this.options);
   }
 
   // The incomplete line is already over the limit, so it is truncated now
   // and the rest of it is dropped as it arrives.
   _splitLongLine() {
+    if (this.block === null && this.keysEnabled && startsKeyBlock(this.carry)) this.block = '';
     if (this.block !== null) {
       this.block += this.carry;
       this.carry = '';
       if (this.block.length <= MAX_BLOCK_LENGTH) return '';
       this.discarding = true;
+      this.droppedTail = '';
       return this._endBlock(true);
     }
     const out = this._truncate(this.carry);
     this.carry = '';
     this.discarding = true;
+    this.droppedTail = '';
     return out;
   }
 }
