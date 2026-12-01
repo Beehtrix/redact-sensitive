@@ -460,3 +460,29 @@ test('redactStream truncates lines over 64 KiB by default', async () => {
   assert.ok(output.endsWith('[LINE_TRUNCATED]\nnext [EMAIL]\n'), output.slice(-40));
   assert.ok(output.length < 70000);
 });
+
+test('redactStream still holds a key after a huge line that ends with the BEGIN marker', async () => {
+  const text = 'x'.repeat(300000) + ' -----BEGIN PRIVATE KEY-----\n' + REAL_KEY.split('\n').slice(1).join('\n') + '\nafter a@b.com\n';
+  for (const size of [3, 4096, 100000, 10000000]) {
+    const output = await run(splitEvery(Buffer.from(text), size));
+    assert.ok(!output.includes('MIIEvQ') && !output.includes('MzMfYyji'), `chunk ${size}`);
+    assert.ok(output.endsWith('[PRIVATE_KEY]\nafter [EMAIL]\n'), `chunk ${size}: ${output.slice(-60)}`);
+  }
+});
+
+test('redactStream holds a key whose BEGIN line is followed by a huge amount of text on the same line', async () => {
+  const text = '-----BEGIN PRIVATE KEY-----' + 'y'.repeat(300000) + '\n' + REAL_KEY.split('\n').slice(1).join('\n') + '\nafter a@b.com\n';
+  for (const size of [5000, 10000000]) {
+    const output = await run(splitEvery(Buffer.from(text), size));
+    assert.ok(!output.includes('MIIEvQ') && !output.includes('MzMfYyji'), `chunk ${size}`);
+    assert.ok(output.endsWith('[PRIVATE_KEY]\nafter [EMAIL]\n'), `chunk ${size}: ${output.slice(-60)}`);
+  }
+});
+
+test('redactStream does real work in bounded time on a single huge chunk of BEGIN markers', async () => {
+  const marker = '-----BEGIN PRIVATE KEY-----';
+  const started = Date.now();
+  const output = await run([marker.repeat(75000) + '\nnext a@b.com\n', ('BEGIN ' + marker + '\n').repeat(20000)]);
+  assert.ok(Date.now() - started < 8000, `took ${Date.now() - started} ms`);
+  assert.ok(output.includes('[PRIVATE_KEY]'));
+});
