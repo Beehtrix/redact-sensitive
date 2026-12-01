@@ -110,6 +110,55 @@ findSensitive('mail a@b.com, card 4111111111111111', { only: ['email'] });
 // [{ type: 'email', value: 'a@b.com', index: 5 }]
 ```
 
+## Command line
+
+Redact a log file without writing any code:
+
+```bash
+npx redact-sensitive app.log > app.redacted.log
+```
+
+Without a file (or with `-`), the CLI reads stdin, so it works in a pipeline:
+
+```bash
+kubectl logs my-pod | npx redact-sensitive
+```
+
+`--only` and `--except` take comma-separated pattern names, the same names
+`redact()` accepts in `options.only` / `options.except` (see the table below):
+
+```bash
+npx redact-sensitive --only email,ipv4 app.log
+npx redact-sensitive --except phone app.log
+```
+
+Run `npx redact-sensitive --help` for the usage text and the full list of names.
+
+- **Output.** The redacted text goes to stdout and is otherwise the input
+  unchanged: no trailing newline is added, and line endings and a leading BOM
+  are kept.
+- **Exit codes.** `0` on success. `1` if the file cannot be read or the input is
+  not valid UTF-8. `2` for a usage error: an unknown option, an unknown pattern
+  name (the message is the same `Unknown name "..."` text `redact()` throws), or
+  more than one file. Errors go to stderr and nothing is written to stdout.
+- **Input must be UTF-8.** Invalid bytes are refused rather than replaced.
+- **Memory.** The whole input is read into memory and redacted in one go. It is
+  not streamed, because some patterns span lines (private key blocks, `key =`
+  followed by a value on the next line), so redacting line by line or chunk by
+  chunk would miss secrets. Peak memory is roughly seven times the input size
+  (about 1 GB for a 135 MB log), and input over V8's maximum string length
+  (about 512 MB) fails with an error. Split very large logs first (for example
+  with `split -C 100m`), at line boundaries that do not cut a multi-line secret.
+- **Untrusted logs.** The `privateKey` pattern gets slow on text with very many
+  `-----BEGIN ... PRIVATE KEY-----` lines and no matching `END` line (the cost
+  grows with the square of the input: about 10 s for 1 MB of such lines). This
+  is how `redact()` itself behaves, so the CLI inherits it. If you pipe logs
+  that an attacker can write to, add `--except privateKey` or bound the input
+  size first.
+- **Node only.** The CLI lives in `bin/` and is not imported by the library, so
+  `require('redact-sensitive')` still works in browsers and Deno unchanged. The
+  CLI has no programmatic API, so there are no extra TypeScript types.
+
 ## Logging
 
 Plug redact-sensitive into your logger so secrets never reach the log store.
