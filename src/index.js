@@ -562,6 +562,18 @@ const PATTERNS = [
     regex: /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{24,28}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,34}(?![A-Za-z0-9_-])/g,
   },
   {
+    name: 'herokuApiKey',
+    label: '[API_KEY]',
+    // Heroku OAuth access tokens: the literal `HRKU-` prefix followed by
+    // exactly 60 base64url characters (65 in total). `-` and `_` belong to
+    // that alphabet, so the lookarounds treat them as token characters: a
+    // token glued to a longer run (`x-HRKU-...`, or a 61st body character
+    // that happens to be `-` or `_`) is not a token and is left alone, while
+    // sentence punctuation such as `.`, `,` or `)` after a token still ends
+    // it. Older unprefixed UUID tokens are deliberately not matched.
+    regex: /(?<![A-Za-z0-9_-])HRKU-[A-Za-z0-9_-]{60}(?![A-Za-z0-9_-])/g,
+  },
+  {
     name: 'privateKey',
     label: '[PRIVATE_KEY]',
     // A complete BEGIN...END block is replaced whole. If there is no END line
