@@ -309,7 +309,10 @@ class RedactTransform extends Transform {
       if (lastKeyMarker(this.block)?.kind !== 'END') this.block += `\n${SYNTHETIC_KEY_END}`;
       return this._endBlock() + eol;
     }
-    if (lastKind !== 'BEGIN' || !sawDropped) return '';
+    if (lastKind !== 'BEGIN' || !sawDropped) {
+      this.block += eol;
+      return '';
+    }
     // A new key began in the dropped part. A block that already has its END
     // is complete; otherwise the new key continues it.
     let released = '';

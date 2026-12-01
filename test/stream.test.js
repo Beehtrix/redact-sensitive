@@ -539,3 +539,11 @@ test('redactStream adds no key label when a header kept from a long line is the 
     assert.equal((output.match(/\[PRIVATE_KEY\]/g) ?? []).length, 1, `chunk ${size}: ${output}`);
   }
 });
+
+test('redactStream keeps the line break after an over-long line in a block, so the next line is still redacted', async () => {
+  const text = '-----BEGIN PRIVATE KEY-----\n' + 'x'.repeat(70000) + '\napi_key = abcd1234secretvalue99\n';
+  for (const size of [1000, 1000000]) {
+    const output = await run(splitEvery(Buffer.from(text), size));
+    assert.ok(!output.includes('abcd1234secretvalue99'), `chunk ${size}: ${output.slice(-120)}`);
+  }
+});
