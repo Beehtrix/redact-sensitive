@@ -43,6 +43,10 @@ const KEY_MARKER = new RegExp(`-----(BEGIN|END) ${KEY_KIND}-----`, 'g');
 // the held key lines are still redacted as a key block.
 const SYNTHETIC_KEY_HEADER = '-----BEGIN PRIVATE KEY-----\n';
 
+// Stands in for an END marker that was in text cut away from a held line, so
+// the held block still closes and is redacted whole.
+const SYNTHETIC_KEY_END = '-----END PRIVATE KEY-----';
+
 // Longer than any BEGIN/END marker, to spot one split across dropped chunks.
 const KEY_MARKER_TAIL = 48;
 
@@ -204,20 +208,23 @@ class RedactTransform extends Transform {
   // so one huge line cannot make the block, or the redact() call on it, huge.
   _hold(text, marker) {
     if (marker?.kind === 'BEGIN') {
-      this._append(text.slice(0, marker.index));
+      this._append(text.slice(0, marker.index), false);
       this.keyStart = this.block.length;
-      this._append(text.slice(marker.index));
+      this._append(text.slice(marker.index), false);
     } else {
-      this._append(text);
+      this._append(text, marker?.kind === 'END');
     }
   }
 
-  _append(text) {
+  // `closing` is true when the text ends a block: if it is cut, its END
+  // marker may be in the cut part, so a stand-in END is added.
+  _append(text, closing) {
     if (text.length <= MAX_BLOCK_LINE_LENGTH) {
       this.block += text;
       return;
     }
-    this.block += text.slice(0, MAX_BLOCK_LINE_LENGTH) + lineEnding(text);
+    const end = closing ? `\n${SYNTHETIC_KEY_END}` : '';
+    this.block += text.slice(0, MAX_BLOCK_LINE_LENGTH) + end + lineEnding(text);
   }
 
   // At the size cap, release what came before the last open BEGIN and keep
@@ -245,7 +252,11 @@ class RedactTransform extends Transform {
   // secret, so the rest of the line is dropped rather than passed on.
   _truncate(text) {
     const prefix = text.slice(0, this.maxLineLength);
-    const cut = safeCut(prefix, this.scan, this.overlap);
+    let cut = safeCut(prefix, this.scan, this.overlap);
+    // A key whose BEGIN is in the prefix but whose END is not has its body in
+    // the part being dropped, so none of it may stay.
+    const open = this.keysEnabled ? lastKeyMarker(prefix) : null;
+    if (open?.kind === 'BEGIN') cut = Math.min(cut, open.index);
     return redact(prefix.slice(0, cut), this.options) + TRUNCATED_MARKER;
   }
 
@@ -292,7 +303,11 @@ class RedactTransform extends Transform {
     const { endsWithCR, inBlock, lastKind } = this.discard;
     this.discard = null;
     const eol = endsWithCR ? '\r\n' : '\n';
-    if (inBlock && this.block !== null) return lastKind === 'END' ? this._endBlock() + eol : '';
+    if (inBlock && this.block !== null) {
+      if (lastKind !== 'END') return '';
+      this.block += `\n${SYNTHETIC_KEY_END}`;
+      return this._endBlock() + eol;
+    }
     if (lastKind === 'BEGIN') {
       this.block = SYNTHETIC_KEY_HEADER;
       this.keyStart = 0;

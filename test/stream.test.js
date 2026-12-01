@@ -500,6 +500,6 @@ test('redactStream does not leak the start of a one-line key that is longer than
   for (const size of [1, 50, 100000]) {
     const output = await run(splitEvery(Buffer.from(text), size), { maxLineLength: 200 });
     assert.ok(!output.includes('MIIEvQ'), `chunk ${size}: ${output}`);
-    assert.ok(output.endsWith('[LINE_TRUNCATED]\n'), `chunk ${size}: ${output}`);
+    assert.ok(/^key: (\[PRIVATE_KEY\]|\[LINE_TRUNCATED\])\n$/.test(output), `chunk ${size}: ${output}`);
   }
 });
