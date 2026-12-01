@@ -164,6 +164,35 @@ logger.info({ user: 'ana@example.com' }, 'Signed up with api_key = abc123secret'
 // {"level":30,"time":...,"user":"[EMAIL]","msg":"Signed up with api_key = [API_KEY]"}
 ```
 
+## Streams
+
+`redactStream(options?)` returns a Node.js `Transform` stream that redacts text as it flows through, so a large log is never held in memory unredacted. It takes the same options as `redact()` (`only`, `except`, `labels`, `keepLabels`, `replacement`, `custom`) and throws the same `RangeError` for unknown names.
+
+It is a separate entry point, so the main `redact-sensitive` import stays free of Node built-ins and keeps working in browsers and Deno:
+
+```js
+const { pipeline } = require('node:stream/promises');
+const fs = require('node:fs');
+const { redactStream } = require('redact-sensitive/src/stream');
+
+await pipeline(
+  fs.createReadStream('app.log'),
+  redactStream({ only: ['email', 'creditCard'] }),
+  fs.createWriteStream('app.redacted.log'),
+);
+```
+
+How it works:
+
+- Input is split into lines and each line goes through `redact()`. Only the incomplete last line is kept between chunks, so a secret split across two chunks is still caught, and the output is the same however the input is chunked.
+- Input is decoded as UTF-8, so a multi-byte character split across chunks is handled. Invalid bytes become `U+FFFD`.
+- Line endings (`\n` and `\r\n`) are kept as they were. A final line with no newline is redacted and written when the stream ends.
+- Output is `Buffer` chunks; call `.setEncoding('utf8')` on the stream to read strings.
+- Private key blocks (`-----BEGIN ... PRIVATE KEY-----` to `-----END ... PRIVATE KEY-----`) span many lines, so they are the one thing held back: from the BEGIN line to the END line, then redacted as a single `[PRIVATE_KEY]`. If no END line arrives, the block is released after 64 KiB, and the base64 lines that follow it are still dropped. Nothing else is buffered across lines.
+- Memory is bounded: a line longer than `maxLineLength` (default 1 MiB) is redacted in pieces, cut so that no secret is split.
+
+Limits: because redaction is per line, a pattern that needs to match across a line break (for example a `custom` pattern containing `\n`, or `token:` with its value on the next line) will not match. Use `redact()` on the whole text if you need that.
+
 ## TypeScript
 
 Types ship with the package — no `@types/redact-sensitive` install needed.
@@ -187,6 +216,8 @@ const found: SensitiveMatch[] = findSensitive('mail a@b.com');
 
 `redactObject` keeps the type of the value you pass in, so the redacted
 object has the same shape as the original.
+
+`redactStream` and its `RedactStreamOptions` type (`RedactOptions` plus `maxLineLength`) come from `redact-sensitive/src/stream`.
 
 ## What is redacted
 

@@ -245,6 +245,45 @@ test('redactStream flushes an unterminated private key block once it grows too l
   stream.end();
 });
 
+test('redactStream drops the rest of a key that was released early, then resumes normally', async () => {
+  const body = 'A'.repeat(64) + '\n';
+  const text = '-----BEGIN PRIVATE KEY-----\n' + body.repeat(2000) + '-----END PRIVATE KEY-----\nafter a@b.com\n';
+  const output = await run(splitEvery(Buffer.from(text), 1000));
+  assert.equal(output, '[PRIVATE_KEY]\nafter [EMAIL]\n');
+  const noEnd = '-----BEGIN PRIVATE KEY-----\n' + body.repeat(2000) + 'next line a@b.com\n';
+  assert.equal(await run([noEnd]), '[PRIVATE_KEY]\nnext line [EMAIL]\n');
+});
+
+test('redactStream matches line-by-line redact() on random input split at random points', async () => {
+  const pieces = ['ana@example.com', '4111 1111 1111 1111', '555-123-4567', 'plain', 'é☃', '203.0.113.42', 'token = abcd1234efgh', ' ', ' '];
+  let seed = 12345;
+  const random = (n) => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed % n;
+  };
+  for (let round = 0; round < 50; round++) {
+    let text = '';
+    for (let i = 0, count = 5 + random(60); i < count; i++) {
+      text += pieces[random(pieces.length)] + (random(4) === 0 ? (random(2) ? '\r\n' : '\n') : ' ');
+    }
+    const expected = text
+      .split(/(?<=\n)/)
+      .map((line) => {
+        const eol = line.endsWith('\r\n') ? '\r\n' : line.endsWith('\n') ? '\n' : '';
+        return redact(line.slice(0, line.length - eol.length)) + eol;
+      })
+      .join('');
+    const bytes = Buffer.from(text);
+    const chunks = [];
+    for (let at = 0; at < bytes.length; ) {
+      const size = 1 + random(12);
+      chunks.push(bytes.subarray(at, at + size));
+      at += size;
+    }
+    assert.equal(await run(chunks), expected, `round ${round}`);
+  }
+});
+
 test('redactStream bounds memory for a very long line without newlines', async () => {
   const words = [];
   for (let i = 0; i < 40; i++) words.push(`word${i} user${i}@example.com`);
@@ -295,4 +334,9 @@ test('the main entry point does not load Node stream support', () => {
   assert.equal(main.redactStream, undefined);
   const source = require('node:fs').readFileSync(require.resolve('../src/index.js'), 'utf8');
   assert.ok(!/require\(\s*['"](?:node:)?stream/.test(source));
+});
+
+test('redactStream works per line: a match that needs a line break is not redacted', async () => {
+  assert.equal(redact('token:\nabcdefgh12'), 'token:\n[API_KEY]');
+  assert.equal(await run(['token:\nabcdefgh12\n']), 'token:\nabcdefgh12\n');
 });

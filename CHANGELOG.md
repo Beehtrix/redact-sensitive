@@ -10,6 +10,12 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `redactStream(options?)` in `redact-sensitive/src/stream`: a Node.js
+  `Transform` stream that redacts text line by line as it flows through, with
+  the same options as `redact()`. Secrets split across chunks, multi-byte UTF-8
+  and `\r\n` line endings are handled, and private key blocks are redacted
+  whole. It is a separate entry point so the main entry stays free of Node
+  built-ins ([#5](https://github.com/sharkohark1234/redact-sensitive/issues/5)).
 - PlanetScale service tokens (`pscale_tkn_` followed by 32–64 characters)
   are now redacted as `[TOKEN]`
   ([#105](https://github.com/sharkohark1234/redact-sensitive/issues/105)).

@@ -14,7 +14,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { redact, redactObject, findSensitive, PATTERNS, SENSITIVE_KEYS } from '../src/index.js';
+import { redactStream } from '../src/stream.js';
+import type { Transform } from 'node:stream';
 import type { RedactOptions, SensitiveMatch, RedactPattern } from '../src/index.d.ts';
+import type { RedactStreamOptions } from '../src/stream.d.ts';
 
 test('RedactOptions type: typed options redact as documented in the README', () => {
   const options: RedactOptions = { only: ['email'] };
@@ -51,4 +54,18 @@ test('SENSITIVE_KEYS type: default sensitive keys map to their labels', () => {
   const keys: Map<string, string> = SENSITIVE_KEYS;
   assert.equal(keys.get('password'), '[PASSWORD]');
   assert.equal(keys.get('apikey'), '[API_KEY]');
+});
+
+test('redactStream type: takes RedactOptions and returns a Transform stream', async () => {
+  const options: RedactStreamOptions = { only: ['email'], maxLineLength: 1024 };
+  const stream: Transform = redactStream(options);
+  const chunks: string[] = [];
+  stream.on('data', (piece: Buffer) => chunks.push(piece.toString()));
+  stream.end('Contact ana@example.com 555-123-4567\n');
+  await new Promise((resolve) => stream.on('end', resolve));
+  assert.equal(chunks.join(''), 'Contact [EMAIL] 555-123-4567\n');
+  const plain: RedactOptions = { only: ['email'] };
+  // RedactOptions is assignable to RedactStreamOptions: same options as redact().
+  const accepted: RedactStreamOptions = plain;
+  assert.equal(typeof redactStream(accepted).pipe, 'function');
 });
