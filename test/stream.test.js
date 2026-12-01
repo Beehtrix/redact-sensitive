@@ -284,36 +284,70 @@ test('redactStream matches line-by-line redact() on random input split at random
   }
 });
 
-test('redactStream bounds memory for a very long line without newlines', async () => {
-  const words = [];
-  for (let i = 0; i < 40; i++) words.push(`word${i} user${i}@example.com`);
-  const line = words.join(' ');
-  const expected = words.map((_, i) => `word${i} [EMAIL]`).join(' ');
+test('redactStream truncates a line longer than maxLineLength instead of buffering it', async () => {
   const options = { maxLineLength: 64 };
+  const line = 'a@b.com ' + 'x'.repeat(500) + ' c@d.com';
 
   const stream = redactStream(options);
   const out = [];
   stream.on('data', (piece) => out.push(piece.toString()));
   for (const chunk of splitEvery(Buffer.from(line), 5)) stream.write(chunk);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(out.join('').length > 0, 'output is emitted before the line ends');
+  assert.ok(out.join('').endsWith('[LINE_TRUNCATED]'), 'output is released before the line ends');
+  stream.write('\nnext d@e.com\n');
   stream.end();
   await new Promise((resolve) => stream.on('end', resolve));
-  assert.equal(out.join(''), expected);
+  const output = out.join('');
+  assert.ok(output.endsWith('[LINE_TRUNCATED]\nnext [EMAIL]\n'), output);
+  assert.ok(!output.includes('@') && !output.includes('xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'), output);
+});
 
-  for (const size of [1, 3, 11, 50, 400]) {
-    assert.equal(await run(splitEvery(Buffer.from(line + '\n'), size), options), expected + '\n', `chunk size ${size}`);
+test('redactStream truncates the same way however the long line is chunked', async () => {
+  const options = { maxLineLength: 64 };
+  const text = 'start a@b.com ' + 'x'.repeat(300) + ' tail@example.com\r\nnext d@e.com\nlast ' + 'y'.repeat(200);
+  const expected = await run([text], options);
+  assert.ok(expected.startsWith('start [EMAIL] xxx'), expected);
+  assert.ok(expected.includes('[LINE_TRUNCATED]\r\nnext [EMAIL]\n'), expected);
+  assert.ok(expected.endsWith('[LINE_TRUNCATED]'), expected);
+  assert.ok(!expected.includes('tail@'));
+  for (const size of [1, 2, 7, 64, 65, 100, 1000]) {
+    assert.equal(await run(splitEvery(Buffer.from(text), size), options), expected, `chunk size ${size}`);
   }
 });
 
-test('redactStream never splits a secret at the maxLineLength cut', async () => {
+test('redactStream does not leak the tail of a very long secret value', async () => {
+  const cases = [
+    ['password=' + 'A'.repeat(5000), { maxLineLength: 256 }],
+    ['https://example.com/?token=' + 'B'.repeat(5000), { maxLineLength: 256 }],
+    ['api_key = ' + 'C'.repeat(300000), {}],
+    ['x '.repeat(20) + 'secret=' + 'D'.repeat(2000), { maxLineLength: 64 }],
+  ];
+  for (const [secretLine, options] of cases) {
+    for (const size of [1, 50, 100, 4096]) {
+      const output = await run(splitEvery(Buffer.from(secretLine + '\nok\n'), size), options);
+      assert.ok(!/([A-D])\1{15}/.test(output), `${secretLine.slice(0, 20)} chunk ${size}: ${output.slice(0, 120)}`);
+      assert.ok(output.endsWith('\nok\n'), output.slice(-40));
+    }
+  }
+});
+
+test('redactStream never cuts a long line through a secret that is already visible', async () => {
   const filler = 'x'.repeat(30);
   const line = `${filler} ana@example.com ${filler} 4111 1111 1111 1111 ${filler} bob@example.com ${filler}\n`;
   for (let max = 40; max < 120; max += 3) {
     const output = await run(splitEvery(Buffer.from(line), 4), { maxLineLength: max });
-    assert.ok(!output.includes('@'), `maxLineLength ${max}: ${output}`);
-    assert.ok(!output.includes('4111'), `maxLineLength ${max}: ${output}`);
-    assert.equal(output, redact(line.trimEnd()) + '\n', `maxLineLength ${max}`);
+    assert.ok(!/@|4111|1111/.test(output), `maxLineLength ${max}: ${output}`);
+    assert.ok(output.endsWith('\n'), `maxLineLength ${max}: ${output}`);
+    if (output.includes('[LINE_TRUNCATED]')) assert.ok(output.endsWith('[LINE_TRUNCATED]\n'));
+  }
+});
+
+test('redactStream drops the rest of an over-long line inside a private key block', async () => {
+  const text = '-----BEGIN PRIVATE KEY-----\n' + 'A'.repeat(200000) + '\n' + 'B'.repeat(64) + '\n-----END PRIVATE KEY-----\nafter a@b.com\n';
+  for (const size of [1000, 65536, 300000]) {
+    const output = await run(splitEvery(Buffer.from(text), size));
+    assert.ok(!/AAAAAAAA|BBBBBBBB/.test(output), `chunk ${size}: ${output.slice(0, 80)}`);
+    assert.ok(output.endsWith('after [EMAIL]\n'), output.slice(-40));
   }
 });
 
