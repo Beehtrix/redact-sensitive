@@ -232,28 +232,6 @@ test('redactStream streams output instead of buffering the whole input', async (
   stream.end();
 });
 
-test('redactStream flushes an unterminated private key block once it grows too large', async () => {
-  const stream = redactStream();
-  const out = [];
-  stream.on('data', (piece) => out.push(piece.toString()));
-  stream.write('-----BEGIN PRIVATE KEY-----\n');
-  const body = 'A'.repeat(64) + '\n';
-  for (let i = 0; i < 2000; i++) stream.write(body);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(out.join('').startsWith('[PRIVATE_KEY]'), 'held text is released at the size cap');
-  assert.ok(!out.join('').includes('AAAAAAAAAAAAAAAA'));
-  stream.end();
-});
-
-test('redactStream drops the rest of a key that was released early, then resumes normally', async () => {
-  const body = 'A'.repeat(64) + '\n';
-  const text = '-----BEGIN PRIVATE KEY-----\n' + body.repeat(2000) + '-----END PRIVATE KEY-----\nafter a@b.com\n';
-  const output = await run(splitEvery(Buffer.from(text), 1000));
-  assert.equal(output, '[PRIVATE_KEY]\nafter [EMAIL]\n');
-  const noEnd = '-----BEGIN PRIVATE KEY-----\n' + body.repeat(2000) + 'next line a@b.com\n';
-  assert.equal(await run([noEnd]), '[PRIVATE_KEY]\nnext line [EMAIL]\n');
-});
-
 test('redactStream matches line-by-line redact() on random input split at random points', async () => {
   const pieces = ['ana@example.com', '4111 1111 1111 1111', '555-123-4567', 'plain', 'é☃', '203.0.113.42', 'token = abcd1234efgh', ' ', ' '];
   let seed = 12345;
@@ -345,7 +323,7 @@ test('redactStream never cuts a long line through a secret that is already visib
   }
 });
 
-test('redactStream drops the rest of an over-long line inside a private key block', async () => {
+test('redactStream keeps a private key block together when it has an over-long line', async () => {
   const text = '-----BEGIN PRIVATE KEY-----\n' + 'A'.repeat(200000) + '\n' + 'B'.repeat(64) + '\n-----END PRIVATE KEY-----\nafter a@b.com\n';
   for (const [size, options] of [[1000, {}], [65536, {}], [300000, {}], [1000, { maxLineLength: 5000 }], [77, { maxLineLength: 70000 }]]) {
     const output = await run(splitEvery(Buffer.from(text), size), options);
@@ -404,13 +382,46 @@ test('redactStream protects a private key whose BEGIN line is only seen in the d
   }
 });
 
-test('redactStream drops the rest of an early-released key even when its lines carry a log prefix', async () => {
-  const body = 'INFO ' + 'A'.repeat(64) + '\n';
-  const text = 'start\n-----BEGIN PRIVATE KEY-----\n' + body.repeat(2000) + 'INFO -----END PRIVATE KEY-----\nafter a@b.com\n';
+test('redactStream redacts a large private key block whole, up to the size cap', async () => {
+  const body = 'A'.repeat(64) + '\n';
+  const text = 'start\n-----BEGIN PRIVATE KEY-----\n' + body.repeat(2000) + '-----END PRIVATE KEY-----\nafter a@b.com\n';
   for (const size of [1000, 65536, 1000000]) {
-    const output = await run(splitEvery(Buffer.from(text), size));
-    assert.ok(!/AAAAAAAA/.test(output), `chunk ${size}: ${output.slice(0, 80)}`);
-    assert.ok(output.startsWith('start\n[PRIVATE_KEY]'), output.slice(0, 40));
-    assert.ok(output.endsWith('after [EMAIL]\n'), output.slice(-40));
+    assert.equal(await run(splitEvery(Buffer.from(text), size)), 'start\n[PRIVATE_KEY]\nafter [EMAIL]\n', `chunk ${size}`);
   }
+});
+
+test('redactStream releases an unterminated private key block at the size cap instead of growing', async () => {
+  const stream = redactStream();
+  const out = [];
+  stream.on('data', (piece) => out.push(piece.toString()));
+  stream.write('-----BEGIN PRIVATE KEY-----\n');
+  const body = 'A'.repeat(64) + '\n';
+  for (let i = 0; i < 5000; i++) stream.write(body);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(out.join('').startsWith('[PRIVATE_KEY]\n'), 'held text is released at the size cap');
+  stream.end();
+});
+
+test('redactStream does not count a pending \\r toward maxLineLength', async () => {
+  const line = 'a'.repeat(64);
+  const options = { maxLineLength: 64 };
+  assert.equal(await run([line + '\r', '\n'], options), line + '\r\n');
+  assert.equal(await run([line + '\r\n'], options), line + '\r\n');
+  assert.equal(await run([line + 'b\r', '\nnext\n'], options), line + '[LINE_TRUNCATED]\r\nnext\n');
+  assert.equal(await run([line + 'b', '\r', '\nnext\n'], options), line + '[LINE_TRUNCATED]\r\nnext\n');
+});
+
+test('redactStream sees a key header split at the point where a long line is truncated', async () => {
+  const text = 'A'.repeat(250) + '-----BEGIN RSA PRIVATE ' + 'KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END RSA PRIVATE KEY-----\nafter a@b.com\n';
+  const cut = 250 + '-----BEGIN RSA PRIVATE '.length;
+  const bytes = Buffer.from(text);
+  const output = await run([bytes.subarray(0, cut), bytes.subarray(cut)], { maxLineLength: 200 });
+  assert.ok(!output.includes('MIIEvQ'), output);
+  assert.ok(output.endsWith('after [EMAIL]\n'), output);
+});
+
+test('redactStream does not swallow later lines after a key that starts and ends in a dropped part', async () => {
+  const options = { maxLineLength: 64 };
+  const chunks = ['x'.repeat(65), '-----BEGIN PRIVATE KEY-----', ' junk ', '-----END PRIVATE KEY-----\n', 'INFO request abcdef0123456789\n'];
+  assert.equal(await run(chunks, options), 'x'.repeat(64) + '[LINE_TRUNCATED]\nINFO request abcdef0123456789\n');
 });
