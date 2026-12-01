@@ -344,8 +344,8 @@ test('redactStream never cuts a long line through a secret that is already visib
 
 test('redactStream drops the rest of an over-long line inside a private key block', async () => {
   const text = '-----BEGIN PRIVATE KEY-----\n' + 'A'.repeat(200000) + '\n' + 'B'.repeat(64) + '\n-----END PRIVATE KEY-----\nafter a@b.com\n';
-  for (const size of [1000, 65536, 300000]) {
-    const output = await run(splitEvery(Buffer.from(text), size));
+  for (const [size, options] of [[1000, {}], [65536, {}], [300000, {}], [1000, { maxLineLength: 5000 }], [77, { maxLineLength: 70000 }]]) {
+    const output = await run(splitEvery(Buffer.from(text), size), options);
     assert.ok(!/AAAAAAAA|BBBBBBBB/.test(output), `chunk ${size}: ${output.slice(0, 80)}`);
     assert.ok(output.endsWith('after [EMAIL]\n'), output.slice(-40));
   }

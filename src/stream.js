@@ -11,12 +11,15 @@ const { Transform } = require('node:stream');
 const { StringDecoder } = require('node:string_decoder');
 const { redact, findSensitive } = require('./index.js');
 
-// A single line longer than this is redacted in pieces instead of being
-// buffered until its newline arrives. Generous: real log lines are far shorter.
+// A line longer than this is truncated instead of being buffered until its
+// newline arrives. Generous: real log lines are far shorter.
 const DEFAULT_MAX_LINE_LENGTH = 1024 * 1024;
 
-// How much of an over-long line is kept back at each forced cut, so a secret
-// that straddles the cut is still seen whole. Capped at half of maxLineLength.
+const TRUNCATED_MARKER = '[LINE_TRUNCATED]';
+
+// When a line is truncated, this many characters before the cut are dropped
+// as well, so a secret that is still arriving at the cut does not leave a
+// fragment behind. Capped at half of maxLineLength.
 const MAX_OVERLAP = 4096;
 
 // A private key block (BEGIN ... END) spans many lines, so it is held back and
@@ -42,15 +45,9 @@ function keyPatternEnabled(options) {
   return !(options.except || []).includes('privateKey');
 }
 
-// Redacts one line and puts its original line ending (\n or \r\n) back.
-function redactLine(line, options) {
-  const eol = line.endsWith('\r\n') ? '\r\n' : line.endsWith('\n') ? '\n' : '';
-  return redact(line.slice(0, line.length - eol.length), options) + eol;
-}
-
-// Picks where to cut an over-long line: `overlap` characters from the end,
-// moved back to the start of any match that crosses that point so no secret
-// is cut in half.
+// Picks where to truncate an over-long line: `overlap` characters before the
+// end, moved back to the start of any match that crosses that point so no
+// complete secret is cut in half.
 function safeCut(text, options, overlap) {
   let cut = text.length - overlap;
   const matches = findSensitive(text, options);
@@ -64,7 +61,6 @@ function safeCut(text, options, overlap) {
       }
     }
   }
-  if (cut <= 0) cut = text.length - overlap;
   const before = text.charCodeAt(cut - 1);
   if (before >= 0xd800 && before <= 0xdbff) cut -= 1;
   return cut;
@@ -80,6 +76,9 @@ class RedactTransform extends Transform {
     this.decoder = new StringDecoder('utf8');
     // The incomplete last line seen so far.
     this.carry = '';
+    // True while the rest of a truncated line is being dropped.
+    this.discarding = false;
+    this.droppedEndsWithCR = false;
     // Lines of a private key block being held back, or null when not in one.
     this.block = null;
     // True after a key block was released early: its remaining body lines
@@ -118,12 +117,24 @@ class RedactTransform extends Transform {
   _consume(text) {
     let out = '';
     let start = 0;
-    let newline = text.indexOf('\n');
-    while (newline !== -1) {
-      out += this._line(this.carry + text.slice(start, newline + 1));
-      this.carry = '';
-      start = newline + 1;
-      newline = text.indexOf('\n', start);
+    while (start < text.length) {
+      const newline = text.indexOf('\n', start);
+      if (this.discarding) {
+        if (newline === -1) {
+          this.droppedEndsWithCR = text.endsWith('\r');
+          return out;
+        }
+        const previous = newline > start ? text[newline - 1] : this.droppedEndsWithCR ? '\r' : '';
+        out += previous === '\r' ? '\r\n' : '\n';
+        this.discarding = false;
+        start = newline + 1;
+      } else if (newline === -1) {
+        break;
+      } else {
+        out += this._line(this.carry + text.slice(start, newline + 1));
+        this.carry = '';
+        start = newline + 1;
+      }
     }
     this.carry += text.slice(start);
     if (this.carry.length > this.maxLineLength) out += this._splitLongLine();
@@ -149,7 +160,24 @@ class RedactTransform extends Transform {
       this.block = line;
       return this.block.length > MAX_BLOCK_LENGTH ? this._endBlock(true) : '';
     }
-    return redactLine(line, this.options);
+    return this._plainLine(line);
+  }
+
+  _plainLine(line) {
+    const eol = line.endsWith('\r\n') ? '\r\n' : line.endsWith('\n') ? '\n' : '';
+    const body = line.slice(0, line.length - eol.length);
+    if (body.length > this.maxLineLength) return this._truncate(body) + eol;
+    return redact(body, this.options) + eol;
+  }
+
+  // Redacts the start of an over-long line and replaces the rest with a
+  // marker. A secret can be longer than any buffer (`password=` followed by
+  // megabytes of base64), and once cut its tail no longer looks like a
+  // secret, so the rest of the line is dropped rather than passed on.
+  _truncate(text) {
+    const prefix = text.slice(0, this.maxLineLength);
+    const cut = safeCut(prefix, this.options, this.overlap);
+    return redact(prefix.slice(0, cut), this.options) + TRUNCATED_MARKER;
   }
 
   // Redacts and releases the held block. `releasedEarly` means it hit the
@@ -161,24 +189,28 @@ class RedactTransform extends Transform {
     return redact(text, this.options);
   }
 
+  // The incomplete line is already over the limit, so it is truncated now
+  // and the rest of it is dropped as it arrives.
   _splitLongLine() {
     if (this.block !== null) {
       this.block += this.carry;
       this.carry = '';
-      return this.block.length > MAX_BLOCK_LENGTH ? this._endBlock(true) : '';
+      if (this.block.length <= MAX_BLOCK_LENGTH) return '';
+      this.discarding = true;
+      return this._endBlock(true);
     }
-    const cut = safeCut(this.carry, this.options, this.overlap);
-    const head = this.carry.slice(0, cut);
-    this.carry = this.carry.slice(cut);
-    return redact(head, this.options);
+    const out = this._truncate(this.carry);
+    this.carry = '';
+    this.discarding = true;
+    return out;
   }
 }
 
 /**
  * Returns a Transform stream that redacts sensitive data as text flows
- * through it. Accepts the same options as `redact()`, plus `maxLineLength`.
- * See the README ("Streams") for how lines, chunks and private key blocks
- * are handled.
+ * through it. Accepts the same options as `redact()`, plus `maxLineLength`
+ * (lines longer than that are truncated). See the README ("Streams") for how
+ * lines, chunks and private key blocks are handled.
  */
 function redactStream(options = {}) {
   // Validates only/except/labels eagerly, so a typo throws here and not

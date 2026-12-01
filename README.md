@@ -189,7 +189,7 @@ How it works:
 - Line endings (`\n` and `\r\n`) are kept as they were. A final line with no newline is redacted and written when the stream ends.
 - Output is `Buffer` chunks; call `.setEncoding('utf8')` on the stream to read strings.
 - Private key blocks (`-----BEGIN ... PRIVATE KEY-----` to `-----END ... PRIVATE KEY-----`) span many lines, so they are the one thing held back: from the BEGIN line to the END line, then redacted as a single `[PRIVATE_KEY]`. If no END line arrives, the block is released after 64 KiB, and the base64 lines that follow it are still dropped. Nothing else is buffered across lines.
-- Memory is bounded: a line longer than `maxLineLength` (default 1 MiB) is redacted in pieces, cut so that no secret is split.
+- Memory is bounded: a line longer than `maxLineLength` (default 1 MiB, line ending not counted) is truncated. Its start is redacted, the rest of that line is dropped and replaced by `[LINE_TRUNCATED]`, and the line ending is kept. Dropping is deliberate: a secret can be longer than any buffer (`password=` followed by megabytes of base64), and once cut, its tail no longer looks like a secret. Where the cut falls does not depend on how the input is chunked. Set `maxLineLength` above the longest line, and the longest `custom` match, you expect.
 
 Limits: because redaction is per line, a pattern that needs to match across a line break (for example a `custom` pattern containing `\n`, or `token:` with its value on the next line) will not match. Use `redact()` on the whole text if you need that.
 
