@@ -149,6 +149,12 @@ Run `npx redact-sensitive --help` for the usage text and the full list of names.
   (about 1 GB for a 135 MB log), and input over V8's maximum string length
   (about 512 MB) fails with an error. Split very large logs first (for example
   with `split -C 100m`), at line boundaries that do not cut a multi-line secret.
+- **Untrusted logs.** The `privateKey` pattern gets slow on text with very many
+  `-----BEGIN ... PRIVATE KEY-----` lines and no matching `END` line (the cost
+  grows with the square of the input: about 10 s for 1 MB of such lines). This
+  is how `redact()` itself behaves, so the CLI inherits it. If you pipe logs
+  that an attacker can write to, add `--except privateKey` or bound the input
+  size first.
 - **Node only.** The CLI lives in `bin/` and is not imported by the library, so
   `require('redact-sensitive')` still works in browsers and Deno unchanged. The
   CLI has no programmatic API, so there are no extra TypeScript types.
