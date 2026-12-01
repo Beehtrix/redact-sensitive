@@ -222,6 +222,13 @@ test('input that is not valid UTF-8 is refused rather than silently altered', { 
   assert.match(result.stderr, /utf-?8/i);
 });
 
+test('invalid UTF-8 on stdin is refused too', { skip }, () => {
+  const result = run([], Buffer.from([0x61, 0xff]));
+  assert.notEqual(result.status, 0);
+  assert.equal(result.stdout.length, 0);
+  assert.match(result.stderr, /stdin is not valid UTF-8/);
+});
+
 test('--help prints usage to stdout and exits 0', { skip }, () => {
   for (const flag of ['--help', '-h']) {
     const result = run([flag]);

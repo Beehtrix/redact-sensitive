@@ -132,6 +132,11 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   redacts text live in the browser using the library source directly,
   with no build step and no network calls; the landing page now links
   to it ([#61](https://github.com/sharkohark1234/redact-sensitive/issues/61)).
+- `redact-sensitive` command line tool (`bin/redact-sensitive.js`): redacts a
+  file or stdin to stdout, with `--only` and `--except` taking the same
+  pattern names as `redact()`. Node-only; the library entry point is
+  unchanged
+  ([#4](https://github.com/sharkohark1234/redact-sensitive/issues/4)).
 
 ### Fixed
 
