@@ -258,9 +258,10 @@ test('redactStream matches line-by-line redact() on random input split at random
   const pieces = ['ana@example.com', '4111 1111 1111 1111', '555-123-4567', 'plain', 'é☃', '203.0.113.42', 'token = abcd1234efgh', ' ', ' '];
   let seed = 12345;
   const random = (n) => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return seed % n;
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed >>> 16) % n;
   };
+  let sawCrlf = false;
   for (let round = 0; round < 50; round++) {
     let text = '';
     for (let i = 0, count = 5 + random(60); i < count; i++) {
@@ -281,7 +282,9 @@ test('redactStream matches line-by-line redact() on random input split at random
       at += size;
     }
     assert.equal(await run(chunks), expected, `round ${round}`);
+    sawCrlf = sawCrlf || text.includes('\r\n');
   }
+  assert.ok(sawCrlf, 'the generated input covers \\r\\n line endings');
 });
 
 test('redactStream truncates a line longer than maxLineLength instead of buffering it', async () => {
@@ -373,4 +376,41 @@ test('the main entry point does not load Node stream support', () => {
 test('redactStream works per line: a match that needs a line break is not redacted', async () => {
   assert.equal(redact('token:\nabcdefgh12'), 'token:\n[API_KEY]');
   assert.equal(await run(['token:\nabcdefgh12\n']), 'token:\nabcdefgh12\n');
+});
+
+test('redactStream copes with custom patterns that have no g flag, even on long lines', async () => {
+  const options = { only: [], maxLineLength: 8, custom: [{ pattern: 'secret', flags: 'i', replacement: '[S]' }] };
+  const output = await run(['secret plain text\n', 'short\n'], options);
+  assert.ok(output.endsWith('[LINE_TRUNCATED]\nshort\n'), output);
+  const regexOptions = { only: [], maxLineLength: 8, custom: [/secret/i] };
+  assert.ok((await run(['secret plain text\n'], regexOptions)).endsWith('[LINE_TRUNCATED]\n'));
+});
+
+test('redactStream still protects a private key whose BEGIN line is over-long and arrives in pieces', async () => {
+  const text = `-----BEGIN PRIVATE KEY-----${' '.repeat(100)}\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nZmFrZWtleWJvZHlmYWtla2V5Ym9keQ==\n-----END PRIVATE KEY-----\nafter a@b.com\n`;
+  for (const size of [1, 10, 200, 100000]) {
+    const output = await run(splitEvery(Buffer.from(text), size), { maxLineLength: 64 });
+    assert.ok(!output.includes('MIIEvQ') && !output.includes('ZmFrZWtl'), `chunk ${size}: ${output}`);
+    assert.ok(output.endsWith('after [EMAIL]\n'), output);
+  }
+});
+
+test('redactStream protects a private key whose BEGIN line is only seen in the dropped part of a long line', async () => {
+  const text = `${'x'.repeat(80)}-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----\nafter a@b.com\n`;
+  for (const size of [1, 7, 60, 100000]) {
+    const output = await run(splitEvery(Buffer.from(text), size), { maxLineLength: 64 });
+    assert.ok(!output.includes('MIIEvQ'), `chunk ${size}: ${output}`);
+    assert.ok(output.endsWith('after [EMAIL]\n'), output);
+  }
+});
+
+test('redactStream drops the rest of an early-released key even when its lines carry a log prefix', async () => {
+  const body = 'INFO ' + 'A'.repeat(64) + '\n';
+  const text = 'start\n-----BEGIN PRIVATE KEY-----\n' + body.repeat(2000) + 'INFO -----END PRIVATE KEY-----\nafter a@b.com\n';
+  for (const size of [1000, 65536, 1000000]) {
+    const output = await run(splitEvery(Buffer.from(text), size));
+    assert.ok(!/AAAAAAAA/.test(output), `chunk ${size}: ${output.slice(0, 80)}`);
+    assert.ok(output.startsWith('start\n[PRIVATE_KEY]'), output.slice(0, 40));
+    assert.ok(output.endsWith('after [EMAIL]\n'), output.slice(-40));
+  }
 });
