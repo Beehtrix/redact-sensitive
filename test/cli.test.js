@@ -15,8 +15,10 @@ const ROOT = path.join(__dirname, '..');
 const BIN = path.join(ROOT, 'bin', 'redact-sensitive.js');
 const pkg = require('../package.json');
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'redact-cli-test-'));
-test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+// Under Deno (`--allow-read` only) creating a directory would throw while the
+// file loads, before the tests are skipped, so only set up when they will run.
+const tmp = skip ? undefined : fs.mkdtempSync(path.join(os.tmpdir(), 'redact-cli-test-'));
+if (!skip) test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 function run(args, input) {
   const result = spawnSync(process.execPath, [BIN, ...args], {

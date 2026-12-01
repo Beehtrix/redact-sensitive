@@ -66,6 +66,15 @@ function addNames(list, value) {
   list.push(...value.split(','));
 }
 
+// Pattern names never start with "-", so a missing value or a flag-looking
+// token means the value is missing rather than being a (bad) name.
+function flagValue(flag, next) {
+  if (next === undefined || next.startsWith('-')) {
+    throw new UsageError(`${flag} requires a comma-separated list of pattern names`);
+  }
+  return next;
+}
+
 function parseArgs(argv) {
   const parsed = { only: [], except: [], file: undefined, help: false, version: false };
   let optionsEnded = false;
@@ -94,19 +103,9 @@ function parseArgs(argv) {
     const eq = arg.indexOf('=');
     const flag = arg.startsWith('--') && eq !== -1 ? arg.slice(0, eq) : arg;
     if (flag === '--only' || flag === '--except') {
-      let value;
-      if (flag !== arg) {
-        value = arg.slice(eq + 1);
-      } else {
-        const next = argv[i + 1];
-        // Pattern names never start with "-", so a flag-looking token means
-        // the value is missing rather than being a (bad) name.
-        if (next === undefined || next.startsWith('-')) {
-          throw new UsageError(`${flag} requires a comma-separated list of pattern names`);
-        }
-        value = next;
-        i++;
-      }
+      const inline = flag === arg ? undefined : arg.slice(eq + 1);
+      const value = inline === undefined ? flagValue(flag, argv[i + 1]) : inline;
+      if (inline === undefined) i++;
       addNames(flag === '--only' ? parsed.only : parsed.except, value);
       continue;
     }
@@ -157,10 +156,10 @@ function decode(buffer, source) {
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer);
   } catch (error) {
-    if (error && error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') {
+    if (error?.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') {
       throw new Error(`${source} is not valid UTF-8; refusing to modify it`);
     }
-    throw new Error(`cannot decode ${source}: ${error && error.message ? error.message : error}`);
+    throw new Error(`cannot decode ${source}: ${error?.message ?? error}`);
   }
 }
 
@@ -194,12 +193,12 @@ async function main(argv) {
 process.stdout.on('error', () => {});
 
 main(process.argv.slice(2)).catch((error) => {
-  if (error && error.code === 'EPIPE') return;
+  if (error?.code === 'EPIPE') return;
   if (error instanceof UsageError) {
     process.stderr.write(`${NAME}: ${error.message}\nTry '${NAME} --help' for usage.\n`);
     process.exitCode = EXIT_USAGE;
   } else {
-    process.stderr.write(`${NAME}: ${error && error.message ? error.message : error}\n`);
+    process.stderr.write(`${NAME}: ${error?.message ?? error}\n`);
     process.exitCode = EXIT_FAILURE;
   }
 });
