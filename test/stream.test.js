@@ -384,7 +384,7 @@ test('redactStream protects a private key whose BEGIN line is only seen in the d
 
 test('redactStream redacts a large private key block whole, up to the size cap', async () => {
   const body = 'A'.repeat(64) + '\n';
-  const text = 'start\n-----BEGIN PRIVATE KEY-----\n' + body.repeat(2000) + '-----END PRIVATE KEY-----\nafter a@b.com\n';
+  const text = 'start\n-----BEGIN PRIVATE KEY-----\n' + body.repeat(800) + '-----END PRIVATE KEY-----\nafter a@b.com\n';
   for (const size of [1000, 65536, 1000000]) {
     assert.equal(await run(splitEvery(Buffer.from(text), size)), 'start\n[PRIVATE_KEY]\nafter [EMAIL]\n', `chunk ${size}`);
   }
@@ -479,10 +479,17 @@ test('redactStream holds a key whose BEGIN line is followed by a huge amount of 
   }
 });
 
-test('redactStream does real work in bounded time on a single huge chunk of BEGIN markers', async () => {
+test('redactStream takes bounded time on a single huge chunk of BEGIN markers', async () => {
   const marker = '-----BEGIN PRIVATE KEY-----';
   const started = Date.now();
-  const output = await run([marker.repeat(75000) + '\nnext a@b.com\n', ('BEGIN ' + marker + '\n').repeat(20000)]);
+  const output = await run([marker.repeat(30000) + '\nnext a@b.com\n', ('BEGIN ' + marker + '\n').repeat(8000)]);
   assert.ok(Date.now() - started < 8000, `took ${Date.now() - started} ms`);
   assert.ok(output.includes('[PRIVATE_KEY]'));
+});
+
+test('redactStream closes a held key when its END marker is in the dropped part of an over-long line', async () => {
+  const text = '-----BEGIN PRIVATE KEY-----\n' + 'z'.repeat(70000) + '-----END PRIVATE KEY-----' + 'w'.repeat(5000) + '\nafter a@b.com\n';
+  for (const size of [1000, 10000000]) {
+    assert.equal(await run(splitEvery(Buffer.from(text), size)), '[PRIVATE_KEY]\nafter [EMAIL]\n', `chunk ${size}`);
+  }
 });

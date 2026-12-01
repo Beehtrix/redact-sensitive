@@ -26,8 +26,14 @@ const MAX_OVERLAP = 4096;
 
 // A private key block (BEGIN ... END) spans many lines, so it is held back and
 // redacted as one unit. Held text is capped; real keys are a few KiB. A block
-// that reaches the cap without an END line is redacted as it stands.
-const MAX_BLOCK_LENGTH = 256 * 1024;
+// that reaches the cap without an END line is redacted as it stands. Kept
+// modest for the same reason as the line limit: the privateKey pattern is
+// quadratic on repeated BEGIN markers.
+const MAX_BLOCK_LENGTH = 64 * 1024;
+
+// One line held in a block is cut to this, so a single huge line cannot use
+// up the cap and leave no room for the key lines that follow it.
+const MAX_BLOCK_LINE_LENGTH = MAX_BLOCK_LENGTH / 4;
 
 // Keep in step with the `privateKey` pattern in src/index.js.
 const KEY_KIND = '(?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY';
@@ -40,13 +46,13 @@ const SYNTHETIC_KEY_HEADER = '-----BEGIN PRIVATE KEY-----\n';
 // Longer than any BEGIN/END marker, to spot one split across dropped chunks.
 const KEY_MARKER_TAIL = 48;
 
-// 'BEGIN' when the last key marker in `text` opens a block (so the block is
-// still open at the end of it), 'END' when it closes one, null when there is
-// no marker.
+// The last key marker in `text` as { kind: 'BEGIN' | 'END', index }, or null.
+// A BEGIN means a block is still open at the end of `text`, an END that it
+// is closed.
 function lastKeyMarker(text) {
   if (!text.includes('PRIVATE KEY-----')) return null;
   let last = null;
-  for (const marker of text.matchAll(KEY_MARKER)) last = marker[1];
+  for (const marker of text.matchAll(KEY_MARKER)) last = { kind: marker[1], index: marker.index };
   return last;
 }
 
@@ -172,10 +178,10 @@ class RedactTransform extends Transform {
   // the stream may have none).
   _line(line) {
     const marker = this.keysEnabled ? lastKeyMarker(line) : null;
-    if (this.block === null && marker === 'BEGIN') this.block = '';
+    if (this.block === null && marker?.kind === 'BEGIN') return this._openBlock(line, marker) + this._capBlock();
     if (this.block !== null) {
       this._hold(line, marker);
-      return marker === 'END' ? this._endBlock() : this._capBlock();
+      return marker?.kind === 'END' ? this._endBlock() : this._capBlock();
     }
     const eol = lineEnding(line);
     const body = line.slice(0, line.length - eol.length);
@@ -183,9 +189,35 @@ class RedactTransform extends Transform {
     return redact(body, this.options) + eol;
   }
 
+  // A block starts at its BEGIN marker. What comes before the marker on the
+  // same line is ordinary text, so it is redacted and written out now.
+  _openBlock(text, marker) {
+    const before = text.slice(0, marker.index);
+    let out = '';
+    if (before) out = before.length > this.maxLineLength ? this._truncate(before) : redact(before, this.options);
+    this.block = '';
+    this._hold(text.slice(marker.index), { kind: 'BEGIN', index: 0 });
+    return out;
+  }
+
+  // Holds text inside the block. Each piece is cut to MAX_BLOCK_LINE_LENGTH,
+  // so one huge line cannot make the block, or the redact() call on it, huge.
   _hold(text, marker) {
-    if (marker === 'BEGIN') this.keyStart = this.block.length;
-    this.block += text;
+    if (marker?.kind === 'BEGIN') {
+      this._append(text.slice(0, marker.index));
+      this.keyStart = this.block.length;
+      this._append(text.slice(marker.index));
+    } else {
+      this._append(text);
+    }
+  }
+
+  _append(text) {
+    if (text.length <= MAX_BLOCK_LINE_LENGTH) {
+      this.block += text;
+      return;
+    }
+    this.block += text.slice(0, MAX_BLOCK_LINE_LENGTH) + lineEnding(text);
   }
 
   // At the size cap, release what came before the last open BEGIN and keep
@@ -217,50 +249,55 @@ class RedactTransform extends Transform {
     return redact(prefix.slice(0, cut), this.options) + TRUNCATED_MARKER;
   }
 
-  // The incomplete line is already over the limit. If it opens a private key
-  // block, hold it with the block. Otherwise truncate it now and drop the
-  // rest of it as it arrives.
+  // The incomplete line is already over the limit. Its start is handled now
+  // (held with a key block, or redacted and truncated) and the rest of it is
+  // dropped as it arrives.
   _splitLongLine() {
-    const marker = this.keysEnabled ? lastKeyMarker(this.carry) : null;
-    if (this.block === null && marker === 'BEGIN') this.block = '';
-    if (this.block !== null) {
-      this._hold(this.carry, marker);
-      this.carry = '';
-      return this._capBlock();
-    }
-    const out = this._truncate(this.carry);
-    this.discard = {
-      endsWithCR: this.carry.endsWith('\r'),
-      tail: this.carry.slice(-KEY_MARKER_TAIL),
-      keyOpen: false,
-    };
+    const carry = this.carry;
     this.carry = '';
-    return out;
+    const marker = this.keysEnabled ? lastKeyMarker(carry) : null;
+    let out = '';
+    if (this.block === null && marker?.kind === 'BEGIN') {
+      out = this._openBlock(carry, marker);
+    } else if (this.block !== null) {
+      this._hold(carry, marker);
+    } else {
+      out = this._truncate(carry);
+    }
+    this.discard = {
+      endsWithCR: carry.endsWith('\r'),
+      tail: carry.slice(-KEY_MARKER_TAIL),
+      inBlock: this.block !== null,
+      lastKind: marker ? marker.kind : null,
+    };
+    return this.block === null ? out : out + this._capBlock();
   }
 
-  // Drops part of a truncated line. A key header can sit in the dropped
-  // part, with the key's body on the lines that follow, so track whether a
-  // BEGIN marker is still open without its END.
+  // Drops part of a truncated line. A key marker can sit in the dropped
+  // part, so keep track of the last one.
   _drop(piece) {
     if (piece.length === 0) return;
     const state = this.discard;
     state.endsWithCR = piece.endsWith('\r');
     if (!this.keysEnabled) return;
     const seen = state.tail + piece;
-    for (const marker of seen.matchAll(KEY_MARKER)) state.keyOpen = marker[1] === 'BEGIN';
+    for (const marker of seen.matchAll(KEY_MARKER)) state.lastKind = marker[1];
     state.tail = seen.slice(-KEY_MARKER_TAIL);
   }
 
-  // The truncated line ended: restore its line ending, and hold the lines
-  // that follow if a key block was left open in the dropped part.
+  // The truncated line ended. Inside a key block, its dropped part was key
+  // text: an END marker there closes the block. Outside one, restore the line
+  // ending, and hold the lines that follow if a BEGIN was left open.
   _endDiscard() {
-    const { endsWithCR, keyOpen } = this.discard;
+    const { endsWithCR, inBlock, lastKind } = this.discard;
     this.discard = null;
-    if (keyOpen) {
+    const eol = endsWithCR ? '\r\n' : '\n';
+    if (inBlock && this.block !== null) return lastKind === 'END' ? this._endBlock() + eol : '';
+    if (lastKind === 'BEGIN') {
       this.block = SYNTHETIC_KEY_HEADER;
       this.keyStart = 0;
     }
-    return endsWithCR ? '\r\n' : '\n';
+    return eol;
   }
 }
 
