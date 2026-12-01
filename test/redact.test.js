@@ -1711,6 +1711,103 @@ test('linearApiKey honours pattern filters and labels', () => {
   assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
 });
 
+// --- Issue #99: Heroku API tokens (HRKU-...) ---
+
+// Placeholder assembled at runtime so no token-shaped literal is committed:
+// `HRKU-` followed by a 60-character base64url body. The body includes `_`
+// and `-` so the tests cover the whole documented alphabet.
+const herokuBody = () => `${'a'.repeat(20)}_${'B'.repeat(20)}-${'c1'.repeat(9)}`;
+const herokuToken = (body = herokuBody()) => `HRKU-${body}`;
+
+test('herokuBody fixture is 60 characters', () => {
+  assert.equal(herokuBody().length, 60);
+});
+
+test('redacts a Heroku API token as an API key', () => {
+  const token = herokuToken();
+  assert.equal(redact(token), '[API_KEY]');
+  assert.equal(redact(`token ${token} leaked`), 'token [API_KEY] leaked');
+  assert.equal(redact(`HEROKU_API_KEY=${token}`), 'HEROKU_API_KEY=[API_KEY]');
+  assert.equal(redact(`{"token":"${token}"}`), '{"token":"[API_KEY]"}');
+  assert.equal(redact(`(${token}), then`), '([API_KEY]), then');
+  assert.equal(redact(`See ${token}.`), 'See [API_KEY].');
+  const found = findSensitive(`key ${token}`);
+  assert.ok(found.some((f) => f.type === 'herokuApiKey' && f.value === token));
+  assert.deepEqual(findSensitive(`key ${token}`, { only: ['herokuApiKey'] }), [
+    { type: 'herokuApiKey', value: token, index: 4 },
+  ]);
+});
+
+test('Heroku tokens whose body starts or ends with _ or - are still redacted', () => {
+  for (const body of [`_${'a'.repeat(59)}`, `-${'a'.repeat(59)}`, `${'a'.repeat(59)}_`, `${'a'.repeat(59)}-`]) {
+    assert.equal(body.length, 60);
+    assert.equal(redact(`token ${herokuToken(body)}`), 'token [API_KEY]');
+  }
+});
+
+test('Heroku Bearer tokens are redacted by the authorization header rule first', () => {
+  const token = herokuToken();
+  assert.equal(redact(`Authorization: Bearer ${token}`), 'Authorization: Bearer [TOKEN]');
+  assert.equal(
+    redact(`Authorization: Bearer ${token}`, { except: ['authHeader'] }),
+    'Authorization: Bearer [API_KEY]',
+  );
+  assert.equal(
+    redact(`Authorization: Bearer ${token}`, { only: ['herokuApiKey'] }),
+    'Authorization: Bearer [API_KEY]',
+  );
+});
+
+test('Heroku near misses, placeholders and bare UUIDs stay untouched', () => {
+  const uuid = '01234567-89ab-cdef-0123-456789abcdef';
+  for (const text of [
+    'HRKU-',
+    'HRKU-abc',
+    'HRKU-...',
+    'Heroku tokens start with HRKU- and are 65 characters long',
+    herokuToken('a'.repeat(59)),
+    herokuToken('a'.repeat(61)),
+    // A trailing `-` or `_` is part of the base64url body, so a 61st
+    // character of either kind makes the run longer than a token.
+    herokuToken(`${'a'.repeat(60)}-`),
+    herokuToken(`${'a'.repeat(60)}_`),
+    herokuToken(`${'a'.repeat(60)}-${'a'.repeat(60)}`),
+    // Characters outside the alphabet end the run, leaving only a short body.
+    herokuToken(`${'a'.repeat(30)}!${'a'.repeat(29)}`),
+    herokuToken(`${'a'.repeat(30)}.${'a'.repeat(29)}`),
+    // Wrong or lowercase prefix, or a prefix glued to a longer word.
+    `hrku-${herokuBody()}`,
+    `HRKU_${herokuBody()}`,
+    `HRKU${herokuBody()}`,
+    `xHRKU-${herokuBody()}`,
+    `_HRKU-${herokuBody()}`,
+    `-HRKU-${herokuBody()}`,
+    // Bare UUIDs and the HRKU-+UUID shape are not covered.
+    uuid,
+    `HEROKU_API_KEY ${uuid}`,
+    `HRKU-${uuid}`,
+  ]) {
+    assert.equal(redact(text), text);
+    assert.deepEqual(findSensitive(text, { only: ['herokuApiKey'] }), []);
+  }
+});
+
+test('two Heroku tokens in one line are each redacted', () => {
+  const a = herokuToken();
+  const b = herokuToken('c'.repeat(60));
+  assert.equal(redact(`${a} ${b}`), '[API_KEY] [API_KEY]');
+  assert.equal(redact(`${a},${b}`), '[API_KEY],[API_KEY]');
+});
+
+test('herokuApiKey honours pattern filters and labels', () => {
+  const token = herokuToken();
+  assert.equal(redact(token, { except: ['herokuApiKey'] }), token);
+  assert.equal(redact(token, { only: ['herokuApiKey'] }), '[API_KEY]');
+  assert.equal(redact(token, { labels: { herokuApiKey: '[HEROKU]' } }), '[HEROKU]');
+  assert.equal(redact(token, { keepLabels: false, replacement: '***' }), '***');
+  assert.equal(redact(token, { only: ['email'] }), token);
+});
+
 // --- Issue #51: Mapbox secret tokens (sk.eyJ...) ---
 
 // Placeholders assembled at runtime so no token-shaped literal is
