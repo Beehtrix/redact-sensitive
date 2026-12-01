@@ -425,3 +425,38 @@ test('redactStream does not swallow later lines after a key that starts and ends
   const chunks = ['x'.repeat(65), '-----BEGIN PRIVATE KEY-----', ' junk ', '-----END PRIVATE KEY-----\n', 'INFO request abcdef0123456789\n'];
   assert.equal(await run(chunks, options), 'x'.repeat(32) + '[LINE_TRUNCATED]\nINFO request abcdef0123456789\n');
 });
+
+const REAL_KEY = [
+  '-----BEGIN PRIVATE KEY-----',
+  'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj',
+  'MzMfYyjiWA4R4/M2bS1GB4t7NXp98C3SC6lVMvDuictGeurT8jNbvJZHtCSuYEvu',
+  '-----END PRIVATE KEY-----',
+].join('\n');
+
+test('redactStream still redacts a real key when attacker padding makes the size cap fire inside it', async () => {
+  const filler = 'padding padding padding padding padding padding padding\n';
+  const cap = 256 * 1024;
+  for (let offset = -400; offset <= 20; offset += 7) {
+    const pad = filler.repeat(Math.floor((cap + offset) / filler.length));
+    const text = `-----BEGIN PRIVATE KEY-----\n${pad}${REAL_KEY}\nafter a@b.com\n`;
+    const output = await run(splitEvery(Buffer.from(text), 40000));
+    assert.ok(!output.includes('MIIEvQ') && !output.includes('MzMfYyji'), `offset ${offset}`);
+    assert.ok(output.endsWith('after [EMAIL]\n'), `offset ${offset}`);
+  }
+});
+
+test('redactStream keeps holding a key when an END marker and a new BEGIN share a line', async () => {
+  const text = '-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY----- -----BEGIN PRIVATE KEY-----\n' +
+    'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----\nafter a@b.com\n';
+  const output = await run([text]);
+  assert.ok(!output.includes('MIIEvQ'), output);
+  assert.ok(output.endsWith('after [EMAIL]\n'), output);
+  assert.equal(output, redact(text.trimEnd()) + '\n');
+});
+
+test('redactStream truncates lines over 64 KiB by default', async () => {
+  const output = await run(['a@b.com ' + 'x'.repeat(70000) + '\nnext c@d.com\n']);
+  assert.ok(output.startsWith('[EMAIL] xxx'), output.slice(0, 20));
+  assert.ok(output.endsWith('[LINE_TRUNCATED]\nnext [EMAIL]\n'), output.slice(-40));
+  assert.ok(output.length < 70000);
+});
