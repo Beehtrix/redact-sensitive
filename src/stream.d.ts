@@ -7,7 +7,7 @@ export interface RedactStreamOptions extends RedactOptions {
    * redacted whole. A longer line is cut: its start is redacted, the rest is
    * dropped and replaced by `[LINE_TRUNCATED]`, and the line ending is kept.
    * This keeps memory bounded and never lets the tail of a very long secret
-   * through. Default 1048576 (1 MiB). Must be a positive integer.
+   * through. Default 65536 (64 KiB). Must be a positive integer.
    */
   maxLineLength?: number;
 }

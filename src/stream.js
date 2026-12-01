@@ -12,8 +12,10 @@ const { StringDecoder } = require('node:string_decoder');
 const { redact, findSensitive } = require('./index.js');
 
 // A line longer than this is truncated instead of being buffered until its
-// newline arrives. Generous: real log lines are far shorter.
-const DEFAULT_MAX_LINE_LENGTH = 1024 * 1024;
+// newline arrives. Generous: real log lines are far shorter. Kept modest
+// because the privateKey pattern in src/index.js is quadratic on a line of
+// repeated BEGIN markers, so the line limit also limits that cost.
+const DEFAULT_MAX_LINE_LENGTH = 64 * 1024;
 
 const TRUNCATED_MARKER = '[LINE_TRUNCATED]';
 
@@ -29,8 +31,6 @@ const MAX_BLOCK_LENGTH = 256 * 1024;
 
 // Keep in step with the `privateKey` pattern in src/index.js.
 const KEY_KIND = '(?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY';
-const KEY_BEGIN = new RegExp(`-----BEGIN ${KEY_KIND}-----`);
-const KEY_END = new RegExp(`-----END ${KEY_KIND}-----`);
 const KEY_MARKER = new RegExp(`-----(BEGIN|END) ${KEY_KIND}-----`, 'g');
 
 // Stands in for a BEGIN line that was in the dropped part of a long line, so
@@ -40,10 +40,14 @@ const SYNTHETIC_KEY_HEADER = '-----BEGIN PRIVATE KEY-----\n';
 // Longer than any BEGIN/END marker, to spot one split across dropped chunks.
 const KEY_MARKER_TAIL = 48;
 
-// True when `text` has a BEGIN line with no END after it.
-function startsKeyBlock(text) {
-  const begin = KEY_BEGIN.exec(text);
-  return begin !== null && !KEY_END.test(text.slice(begin.index + begin[0].length));
+// 'BEGIN' when the last key marker in `text` opens a block (so the block is
+// still open at the end of it), 'END' when it closes one, null when there is
+// no marker.
+function lastKeyMarker(text) {
+  if (!text.includes('PRIVATE KEY-----')) return null;
+  let last = null;
+  for (const marker of text.matchAll(KEY_MARKER)) last = marker[1];
+  return last;
 }
 
 function keyPatternEnabled(options) {
@@ -101,6 +105,8 @@ class RedactTransform extends Transform {
     this.carry = '';
     // Lines of a private key block being held back, or null when not in one.
     this.block = null;
+    // Where the last still-open BEGIN line starts inside `block`.
+    this.keyStart = 0;
     // Set while the rest of a truncated line is being dropped.
     this.discard = null;
   }
@@ -165,13 +171,11 @@ class RedactTransform extends Transform {
   // `line` is a complete line including its line ending (the final line of
   // the stream may have none).
   _line(line) {
+    const marker = this.keysEnabled ? lastKeyMarker(line) : null;
+    if (this.block === null && marker === 'BEGIN') this.block = '';
     if (this.block !== null) {
-      this.block += line;
-      return KEY_END.test(line) ? this._endBlock() : this._capBlock();
-    }
-    if (this.keysEnabled && startsKeyBlock(line)) {
-      this.block = line;
-      return this._capBlock();
+      this._hold(line, marker);
+      return marker === 'END' ? this._endBlock() : this._capBlock();
     }
     const eol = lineEnding(line);
     const body = line.slice(0, line.length - eol.length);
@@ -179,13 +183,27 @@ class RedactTransform extends Transform {
     return redact(body, this.options) + eol;
   }
 
+  _hold(text, marker) {
+    if (marker === 'BEGIN') this.keyStart = this.block.length;
+    this.block += text;
+  }
+
+  // At the size cap, release what came before the last open BEGIN and keep
+  // holding from there, so padding after a stray BEGIN cannot push a real key
+  // across the cap. A single key longer than the cap is released as it stands.
   _capBlock() {
-    return this.block.length > MAX_BLOCK_LENGTH ? this._endBlock() : '';
+    if (this.block.length <= MAX_BLOCK_LENGTH) return '';
+    if (this.keyStart === 0) return this._endBlock();
+    const released = this.block.slice(0, this.keyStart);
+    this.block = this.block.slice(this.keyStart);
+    this.keyStart = 0;
+    return redact(released, this.options);
   }
 
   _endBlock() {
     const text = this.block;
     this.block = null;
+    this.keyStart = 0;
     return redact(text, this.options);
   }
 
@@ -203,9 +221,10 @@ class RedactTransform extends Transform {
   // block, hold it with the block. Otherwise truncate it now and drop the
   // rest of it as it arrives.
   _splitLongLine() {
-    if (this.block === null && this.keysEnabled && startsKeyBlock(this.carry)) this.block = '';
+    const marker = this.keysEnabled ? lastKeyMarker(this.carry) : null;
+    if (this.block === null && marker === 'BEGIN') this.block = '';
     if (this.block !== null) {
-      this.block += this.carry;
+      this._hold(this.carry, marker);
       this.carry = '';
       return this._capBlock();
     }
@@ -237,7 +256,10 @@ class RedactTransform extends Transform {
   _endDiscard() {
     const { endsWithCR, keyOpen } = this.discard;
     this.discard = null;
-    if (keyOpen) this.block = SYNTHETIC_KEY_HEADER;
+    if (keyOpen) {
+      this.block = SYNTHETIC_KEY_HEADER;
+      this.keyStart = 0;
+    }
     return endsWithCR ? '\r\n' : '\n';
   }
 }
