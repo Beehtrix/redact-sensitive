@@ -407,8 +407,8 @@ test('redactStream does not count a pending \\r toward maxLineLength', async () 
   const options = { maxLineLength: 64 };
   assert.equal(await run([line + '\r', '\n'], options), line + '\r\n');
   assert.equal(await run([line + '\r\n'], options), line + '\r\n');
-  assert.equal(await run([line + 'b\r', '\nnext\n'], options), line + '[LINE_TRUNCATED]\r\nnext\n');
-  assert.equal(await run([line + 'b', '\r', '\nnext\n'], options), line + '[LINE_TRUNCATED]\r\nnext\n');
+  assert.equal(await run([line + 'b\r', '\nnext\n'], options), 'a'.repeat(32) + '[LINE_TRUNCATED]\r\nnext\n');
+  assert.equal(await run([line + 'b', '\r', '\nnext\n'], options), 'a'.repeat(32) + '[LINE_TRUNCATED]\r\nnext\n');
 });
 
 test('redactStream sees a key header split at the point where a long line is truncated', async () => {
@@ -423,5 +423,5 @@ test('redactStream sees a key header split at the point where a long line is tru
 test('redactStream does not swallow later lines after a key that starts and ends in a dropped part', async () => {
   const options = { maxLineLength: 64 };
   const chunks = ['x'.repeat(65), '-----BEGIN PRIVATE KEY-----', ' junk ', '-----END PRIVATE KEY-----\n', 'INFO request abcdef0123456789\n'];
-  assert.equal(await run(chunks, options), 'x'.repeat(64) + '[LINE_TRUNCATED]\nINFO request abcdef0123456789\n');
+  assert.equal(await run(chunks, options), 'x'.repeat(32) + '[LINE_TRUNCATED]\nINFO request abcdef0123456789\n');
 });

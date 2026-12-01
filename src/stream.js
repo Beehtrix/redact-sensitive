@@ -23,24 +23,32 @@ const TRUNCATED_MARKER = '[LINE_TRUNCATED]';
 const MAX_OVERLAP = 4096;
 
 // A private key block (BEGIN ... END) spans many lines, so it is held back and
-// redacted as one unit. Held text is capped; real keys are a few KiB.
-const MAX_BLOCK_LENGTH = 64 * 1024;
+// redacted as one unit. Held text is capped; real keys are a few KiB. A block
+// that reaches the cap without an END line is redacted as it stands.
+const MAX_BLOCK_LENGTH = 256 * 1024;
 
-// Keep these in step with the `privateKey` pattern in src/index.js.
-const KEY_BEGIN = /-----BEGIN (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/;
-const KEY_END = /-----END (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/;
+// Keep in step with the `privateKey` pattern in src/index.js.
+const KEY_KIND = '(?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY';
+const KEY_BEGIN = new RegExp(`-----BEGIN ${KEY_KIND}-----`);
+const KEY_END = new RegExp(`-----END ${KEY_KIND}-----`);
+const KEY_MARKER = new RegExp(`-----(BEGIN|END) ${KEY_KIND}-----`, 'g');
 
-// What counts as the rest of a private key once its block was released
-// early: a base64 body line of 16+ characters, or the END line, optionally
-// after a log prefix such as a timestamp.
-const KEY_BODY_LINE = /(?:^|[\s:|>\]])(?:[A-Za-z0-9+/]{16,}={0,2}|-----END (?:ENCRYPTED |RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----)\r?\n?$/;
+// Stands in for a BEGIN line that was in the dropped part of a long line, so
+// the held key lines are still redacted as a key block.
+const SYNTHETIC_KEY_HEADER = '-----BEGIN PRIVATE KEY-----\n';
 
-// Longer than any BEGIN header, to spot one split across dropped chunks.
-const KEY_HEADER_TAIL = 48;
+// Longer than any BEGIN/END marker, to spot one split across dropped chunks.
+const KEY_MARKER_TAIL = 48;
 
-function startsKeyBlock(line) {
-  const begin = KEY_BEGIN.exec(line);
-  return begin !== null && !KEY_END.test(line.slice(begin.index + begin[0].length));
+// True when `text` has a BEGIN line with no END after it.
+function startsKeyBlock(text) {
+  const begin = KEY_BEGIN.exec(text);
+  return begin !== null && !KEY_END.test(text.slice(begin.index + begin[0].length));
+}
+
+function keyPatternEnabled(options) {
+  if (options.only && !options.only.includes('privateKey')) return false;
+  return !(options.except || []).includes('privateKey');
 }
 
 // findSensitive() loops forever on a custom pattern without the g flag, so
@@ -49,14 +57,9 @@ function scanOptions(options) {
   if (!options.custom) return options;
   const custom = options.custom.map((entry) => {
     const regex = entry instanceof RegExp ? entry : new RegExp(entry.pattern, entry.flags || 'g');
-    return regex.global ? regex : new RegExp(regex.source, regex.flags + 'g');
+    return regex.global ? regex : new RegExp(regex.source, `${regex.flags}g`);
   });
   return { ...options, custom };
-}
-
-function keyPatternEnabled(options) {
-  if (options.only && !options.only.includes('privateKey')) return false;
-  return !(options.except || []).includes('privateKey');
 }
 
 // Picks where to truncate an over-long line: `overlap` characters before the
@@ -75,9 +78,14 @@ function safeCut(text, scan, overlap) {
       }
     }
   }
-  const before = text.charCodeAt(cut - 1);
-  if (before >= 0xd800 && before <= 0xdbff) cut -= 1;
+  // Do not cut between the two halves of a surrogate pair.
+  if (text.codePointAt(cut - 1) > 0xffff) cut -= 1;
   return cut;
+}
+
+function lineEnding(line) {
+  if (line.endsWith('\r\n')) return '\r\n';
+  return line.endsWith('\n') ? '\n' : '';
 }
 
 class RedactTransform extends Transform {
@@ -91,16 +99,10 @@ class RedactTransform extends Transform {
     this.decoder = new StringDecoder('utf8');
     // The incomplete last line seen so far.
     this.carry = '';
-    // True while the rest of a truncated line is being dropped.
-    this.discarding = false;
-    this.droppedEndsWithCR = false;
-    // The last few dropped characters, to spot a key header split across chunks.
-    this.droppedTail = '';
     // Lines of a private key block being held back, or null when not in one.
     this.block = null;
-    // True after a key block was released early: its remaining body lines
-    // (and END line) are dropped, as the privateKey pattern would drop them.
-    this.finishingKey = false;
+    // Set while the rest of a truncated line is being dropped.
+    this.discard = null;
   }
 
   _transform(chunk, _encoding, callback) {
@@ -122,7 +124,7 @@ class RedactTransform extends Transform {
       const last = this.carry;
       this.carry = '';
       if (last) out += this._line(last);
-      if (this.block !== null) out += this._endBlock(false);
+      if (this.block !== null) out += this._endBlock();
     } catch (error) {
       callback(error);
       return;
@@ -134,37 +136,30 @@ class RedactTransform extends Transform {
   _consume(text) {
     let out = '';
     let start = 0;
-    while (start < text.length) {
-      const newline = text.indexOf('\n', start);
-      if (this.discarding) {
-        this._scanDropped(text.slice(start, newline === -1 ? text.length : newline));
-        if (newline === -1) {
-          this.droppedEndsWithCR = text.endsWith('\r');
-          return out;
-        }
-        const previous = newline > start ? text[newline - 1] : this.droppedEndsWithCR ? '\r' : '';
-        out += previous === '\r' ? '\r\n' : '\n';
-        this.discarding = false;
-        start = newline + 1;
-      } else if (newline === -1) {
-        break;
-      } else {
-        out += this._line(this.carry + text.slice(start, newline + 1));
-        this.carry = '';
-        start = newline + 1;
-      }
+    if (this.discard) {
+      const newline = text.indexOf('\n');
+      this._drop(newline === -1 ? text : text.slice(0, newline));
+      if (newline === -1) return out;
+      out += this._endDiscard();
+      start = newline + 1;
+    }
+    let newline = text.indexOf('\n', start);
+    while (newline !== -1) {
+      out += this._line(this.carry + text.slice(start, newline + 1));
+      this.carry = '';
+      start = newline + 1;
+      newline = text.indexOf('\n', start);
     }
     this.carry += text.slice(start);
-    if (this.carry.length > this.maxLineLength) out += this._splitLongLine();
-    return out;
+    return out + this._checkOverflow();
   }
 
-  // A key header can sit in the part of a long line that is dropped. The
-  // key's body lines follow on the next lines, so protect them.
-  _scanDropped(piece) {
-    const seen = this.droppedTail + piece;
-    if (this.keysEnabled && startsKeyBlock(seen)) this.finishingKey = true;
-    this.droppedTail = seen.slice(-KEY_HEADER_TAIL);
+  // A pending \r belongs to the line ending, so it does not count.
+  _checkOverflow() {
+    const { length } = this.carry;
+    if (length <= this.maxLineLength) return '';
+    if (length === this.maxLineLength + 1 && this.carry.endsWith('\r')) return '';
+    return this._splitLongLine();
   }
 
   // `line` is a complete line including its line ending (the final line of
@@ -172,28 +167,26 @@ class RedactTransform extends Transform {
   _line(line) {
     if (this.block !== null) {
       this.block += line;
-      if (KEY_END.test(line)) return this._endBlock(false);
-      return this.block.length > MAX_BLOCK_LENGTH ? this._endBlock(true) : '';
-    }
-    if (this.finishingKey) {
-      if (KEY_BODY_LINE.test(line)) {
-        this.finishingKey = !KEY_END.test(line);
-        return '';
-      }
-      this.finishingKey = false;
+      return KEY_END.test(line) ? this._endBlock() : this._capBlock();
     }
     if (this.keysEnabled && startsKeyBlock(line)) {
       this.block = line;
-      return this.block.length > MAX_BLOCK_LENGTH ? this._endBlock(true) : '';
+      return this._capBlock();
     }
-    return this._plainLine(line);
-  }
-
-  _plainLine(line) {
-    const eol = line.endsWith('\r\n') ? '\r\n' : line.endsWith('\n') ? '\n' : '';
+    const eol = lineEnding(line);
     const body = line.slice(0, line.length - eol.length);
     if (body.length > this.maxLineLength) return this._truncate(body) + eol;
     return redact(body, this.options) + eol;
+  }
+
+  _capBlock() {
+    return this.block.length > MAX_BLOCK_LENGTH ? this._endBlock() : '';
+  }
+
+  _endBlock() {
+    const text = this.block;
+    this.block = null;
+    return redact(text, this.options);
   }
 
   // Redacts the start of an over-long line and replaces the rest with a
@@ -206,39 +199,46 @@ class RedactTransform extends Transform {
     return redact(prefix.slice(0, cut), this.options) + TRUNCATED_MARKER;
   }
 
-  // Redacts and releases the held block. `releasedEarly` means it hit the
-  // size cap before its END line, so the rest of the key is still to come.
-  _endBlock(releasedEarly) {
-    const text = this.block;
-    this.block = null;
-    this.finishingKey = releasedEarly;
-    if (!releasedEarly) return redact(text, this.options);
-    // No END line yet, so the rest of the held key is still unknown. Like the
-    // privateKey pattern on a block with no END, drop the body lines that
-    // follow the header, with or without a log prefix.
-    const lines = text.match(/[^\n]*\n|[^\n]+$/g);
-    let next = 1;
-    while (next < lines.length && KEY_BODY_LINE.test(lines[next])) next += 1;
-    return this._plainLine(lines[0]) + redact(lines.slice(next).join(''), this.options);
-  }
-
-  // The incomplete line is already over the limit, so it is truncated now
-  // and the rest of it is dropped as it arrives.
+  // The incomplete line is already over the limit. If it opens a private key
+  // block, hold it with the block. Otherwise truncate it now and drop the
+  // rest of it as it arrives.
   _splitLongLine() {
     if (this.block === null && this.keysEnabled && startsKeyBlock(this.carry)) this.block = '';
     if (this.block !== null) {
       this.block += this.carry;
       this.carry = '';
-      if (this.block.length <= MAX_BLOCK_LENGTH) return '';
-      this.discarding = true;
-      this.droppedTail = '';
-      return this._endBlock(true);
+      return this._capBlock();
     }
     const out = this._truncate(this.carry);
+    this.discard = {
+      endsWithCR: this.carry.endsWith('\r'),
+      tail: this.carry.slice(-KEY_MARKER_TAIL),
+      keyOpen: false,
+    };
     this.carry = '';
-    this.discarding = true;
-    this.droppedTail = '';
     return out;
+  }
+
+  // Drops part of a truncated line. A key header can sit in the dropped
+  // part, with the key's body on the lines that follow, so track whether a
+  // BEGIN marker is still open without its END.
+  _drop(piece) {
+    if (piece.length === 0) return;
+    const state = this.discard;
+    state.endsWithCR = piece.endsWith('\r');
+    if (!this.keysEnabled) return;
+    const seen = state.tail + piece;
+    for (const marker of seen.matchAll(KEY_MARKER)) state.keyOpen = marker[1] === 'BEGIN';
+    state.tail = seen.slice(-KEY_MARKER_TAIL);
+  }
+
+  // The truncated line ended: restore its line ending, and hold the lines
+  // that follow if a key block was left open in the dropped part.
+  _endDiscard() {
+    const { endsWithCR, keyOpen } = this.discard;
+    this.discard = null;
+    if (keyOpen) this.block = SYNTHETIC_KEY_HEADER;
+    return endsWithCR ? '\r\n' : '\n';
   }
 }
 
