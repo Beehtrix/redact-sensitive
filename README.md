@@ -166,7 +166,7 @@ logger.info({ user: 'ana@example.com' }, 'Signed up with api_key = abc123secret'
 
 ## Browser (Vite / webpack)
 
-The package is plain CommonJS with no Node-only dependencies, so Vite and webpack bundle it as-is and the named import works without any plugin or polyfill:
+The package is plain CommonJS with no Node-only dependencies, so Vite and webpack bundle it as-is and the named import works without any plugin or polyfill; the snippet assumes your page has an `<input id="message">` and a `<p id="preview">`:
 
 ```js
 // main.js
