@@ -164,6 +164,22 @@ logger.info({ user: 'ana@example.com' }, 'Signed up with api_key = abc123secret'
 // {"level":30,"time":...,"user":"[EMAIL]","msg":"Signed up with api_key = [API_KEY]"}
 ```
 
+## Browser (Vite / webpack)
+
+The package is plain CommonJS with no Node-only dependencies, so Vite and webpack bundle it as-is and the named import works without any plugin or polyfill:
+
+```js
+// main.js
+import { redact } from 'redact-sensitive';
+
+const input = document.querySelector('#message');
+const preview = document.querySelector('#preview');
+
+input.addEventListener('input', () => {
+  preview.textContent = redact(input.value);
+});
+```
+
 ## TypeScript
 
 Types ship with the package — no `@types/redact-sensitive` install needed.
